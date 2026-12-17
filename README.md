@@ -29,13 +29,18 @@ cargo run --example print-tokens > ~/.config/glass/tokens.json
 ```
 
 The file holds colours for `light` and `dark` (`#rgb`, `#rrggbb` or `#rrggbbaa`), corner
-radii (`radius`), spacing (`space`), row heights (`row`), the interface font (`font.family`)
+radii (`radius`), spacing (`space`), row heights (`row`), the fonts (`font.family`, `font.mono`)
 and motion (`motion.tempo`: `"default"` or `"quick"`,
 `motion.reduce`). The glass's own optics are not tokens: they stay as the kit tunes them.
 
-`font.family` is not fully applied yet: libcosmic picks most of an app's text font once, at
-start-up, so a family set here only reaches text drawn in libcosmic's named fonts. Leave it
-`null` for now.
+The kit bundles its two fonts, DM Sans for text and Geist Mono for labels and numbers (both
+SIL OFL 1.1, licences in `fonts/`), and those are the defaults: nothing has to be installed.
+`font.family` and `font.mono` name other families; one that isn't installed falls back to the
+bundled one with a warning, and `null` keeps the app's own font. An app loads them with
+`cosmic_glass::fonts::load()` before it starts, passes the tokens' font through
+`fonts::resolved`, and sets `fonts::iced_font(family)` as its default font: libcosmic picks
+that once, at start-up, so a new text family reaches the whole app at its next start (the
+theme's named fonts follow at once).
 
 The colours named as in the kit's `tokens.ts` are `surface`, `track`, `accent`, `accentDeep`,
 `frostCenter`, `frostEdge`, `text`, `textMuted` and `well`. The others are colours the kit's

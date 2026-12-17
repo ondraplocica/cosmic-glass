@@ -36,6 +36,8 @@ default-features = false
 features = ["tokio", "winit"]
 
 [dev-dependencies]
+# The bundled fonts' tests read them as the renderer will.
+fontdb = "0.23"
 naga = { version = "28", features = ["wgsl-in"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

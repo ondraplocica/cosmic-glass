@@ -142,11 +142,18 @@ pub struct RowHeights {
     pub lg: u16,
 }
 
-/// The interface font. `None` keeps the app's own.
+/// The interface fonts: `family` for text, `mono` for labels and numbers. `None` keeps the
+/// app's own. The kit bundles the defaults, DM Sans and Geist Mono (see [`crate::fonts`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FontToken {
     pub family: Option<String>,
+    #[serde(default = "default_mono")]
+    pub mono: Option<String>,
+}
+
+fn default_mono() -> Option<String> {
+    Some(crate::fonts::MONO.to_string())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -243,7 +250,7 @@ impl Default for Tokens {
             radius: Radii { panel: 16, menu: 24, menu_item: 16, dialog: 38, toast: 22 },
             space: Space { control: 8, row: 12, panel_padding: 16, panel: 12 },
             row: RowHeights { sm: 32, md: 40, lg: 48 },
-            font: FontToken { family: None },
+            font: FontToken { family: Some(crate::fonts::TEXT.to_string()), mono: default_mono() },
             motion: Motion { tempo: Tempo::Default, reduce: false },
         }
     }

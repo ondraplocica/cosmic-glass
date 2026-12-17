@@ -1,5 +1,5 @@
 use cosmic_glass::Color;
-use cosmic_glass::tokens::{Tempo, Tint, Tokens, parse};
+use cosmic_glass::tokens::{FontToken, Tempo, Tint, Tokens, parse};
 
 #[test]
 fn defaults_match_the_kit() {
@@ -115,4 +115,21 @@ fn a_wrong_tint_names_its_key() {
     let message = err.to_string();
     assert!(message.contains("dark.clearTint"), "{message}");
     assert!(message.contains("wallpaper"), "{message}");
+}
+
+#[test]
+fn font_defaults_to_dm_sans_and_geist_mono() {
+    assert_eq!(
+        Tokens::default().font,
+        FontToken { family: Some("DM Sans".into()), mono: Some("Geist Mono".into()) }
+    );
+}
+
+#[test]
+fn a_font_without_mono_still_parses() {
+    let t = parse(r#"{"font": {"family": "Inter"}}"#).unwrap();
+    assert_eq!(t.font.family.as_deref(), Some("Inter"));
+    assert_eq!(t.font.mono.as_deref(), Some("Geist Mono"));
+    let direct: FontToken = serde_json::from_str(r#"{"family": null}"#).unwrap();
+    assert_eq!(direct.mono.as_deref(), Some("Geist Mono"));
 }

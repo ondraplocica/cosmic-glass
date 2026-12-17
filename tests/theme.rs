@@ -43,9 +43,17 @@ fn radii_and_spacing_come_from_tokens() {
 #[test]
 fn font_family_token_sets_interface_font() {
     let mut t = Tokens::default();
+    t.font.family = None;
     assert_eq!(builder(&t, true).font.family, ThemeBuilder::dark().font.family);
     t.font.family = Some("Inter".into());
     assert_eq!(builder(&t, true).font.family, "Inter");
+}
+
+#[test]
+fn builder_sets_text_and_mono_fonts() {
+    let b = builder(&Tokens::default(), true);
+    assert_eq!(b.font.family, "DM Sans");
+    assert_eq!(b.mono_font.family, "Geist Mono");
 }
 
 #[test]

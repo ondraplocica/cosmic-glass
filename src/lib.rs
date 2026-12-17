@@ -7,6 +7,7 @@ pub mod color;
 pub mod controls;
 #[cfg(feature = "render")]
 pub mod dialog;
+pub mod fonts;
 #[cfg(feature = "render")]
 pub mod glass;
 #[cfg(feature = "render")]

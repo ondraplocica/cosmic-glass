@@ -31,6 +31,9 @@ pub fn builder(tokens: &Tokens, dark: bool) -> ThemeBuilder {
     if let Some(family) = &tokens.font.family {
         b.font.family.clone_from(family);
     }
+    if let Some(mono) = &tokens.font.mono {
+        b.mono_font.family.clone_from(mono);
+    }
     b
 }
 
