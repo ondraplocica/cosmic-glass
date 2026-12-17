@@ -1,0 +1,252 @@
+//! Design tokens: the kit's colours for light and dark, corner radii, spacing, row heights, font
+//! and motion. The defaults are the kit's own values; a token file sets only what it changes.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::Color;
+
+/// Every token the design system reads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Tokens {
+    pub light: Palette,
+    pub dark: Palette,
+    pub radius: Radii,
+    pub space: Space,
+    pub row: RowHeights,
+    pub font: FontToken,
+    pub motion: Motion,
+}
+
+/// The colours of one appearance (light or dark).
+///
+/// The first nine are the kit's `tokens.ts`; the rest are colours the kit's components
+/// hard-code, kept here so that they can be changed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Palette {
+    /// The page colour the glass refracts where nothing is drawn beneath it.
+    pub surface: Color,
+    pub track: Color,
+    pub accent: Color,
+    pub accent_deep: Color,
+    pub frost_center: Color,
+    pub frost_edge: Color,
+    pub text: Color,
+    pub text_muted: Color,
+    pub well: Color,
+    /// The tint of a button group's `tinted` glass.
+    pub group_tint: Color,
+    /// The tabs' sliding lens.
+    pub tabs_lens: Color,
+    /// The track the tabs' lens slides along.
+    pub tabs_track: Color,
+    /// A dialog's main button.
+    pub dialog_primary: Color,
+    /// Words of a loss the user didn't choose.
+    pub destructive: Color,
+    /// What clear glass is tinted with.
+    pub clear_tint: Color,
+    /// A plain panel (sidebar, inspector), laid over `surface`.
+    pub panel_fill: Color,
+    pub panel_border: Color,
+}
+
+/// Corner radii in logical pixels. Pills are always fully round and have no token.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Radii {
+    pub panel: u16,
+    pub menu: u16,
+    pub menu_item: u16,
+    pub dialog: u16,
+    pub toast: u16,
+}
+
+/// Spacing in logical pixels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Space {
+    /// Between the controls of a row. Separate glass buttons never go below 8.
+    pub control: u16,
+    /// Between rows.
+    pub row: u16,
+    /// Inside a panel.
+    pub panel_padding: u16,
+    /// Between panels.
+    pub panel: u16,
+}
+
+/// The heights a row of controls can have, in logical pixels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RowHeights {
+    pub sm: u16,
+    pub md: u16,
+    pub lg: u16,
+}
+
+/// The interface font. `None` keeps the app's own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FontToken {
+    pub family: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Motion {
+    pub tempo: Tempo,
+    /// Jump straight to the end of every motion.
+    pub reduce: bool,
+}
+
+/// The kit's two paces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tempo {
+    Default,
+    Quick,
+}
+
+const fn hex(v: u32) -> Color {
+    Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+impl Palette {
+    /// The kit's light colours.
+    pub fn light() -> Self {
+        Self {
+            surface: hex(0xdedfe2),
+            track: hex(0xc6c5c9),
+            accent: hex(0x3291ff),
+            accent_deep: hex(0x02458f),
+            frost_center: hex(0xf9fafc),
+            frost_edge: hex(0xe2e4e9),
+            text: hex(0x1d1d1f),
+            text_muted: hex(0x6e6e75),
+            well: Color::rgba(0, 0, 0, 0x0e),
+            group_tint: hex(0xffffff),
+            tabs_lens: hex(0xffffff),
+            tabs_track: Color::rgba(0, 0, 0, 0x0d),
+            dialog_primary: hex(0x0088ff),
+            destructive: hex(0xff383c),
+            clear_tint: hex(0xffffff),
+            panel_fill: Color::rgba(0, 0, 0, 0x0d),
+            panel_border: Color::rgba(0, 0, 0, 0x1a),
+        }
+    }
+
+    /// The kit's dark colours.
+    pub fn dark() -> Self {
+        Self {
+            surface: hex(0x17181c),
+            track: hex(0x34353b),
+            accent: hex(0x3291ff),
+            accent_deep: hex(0x02458f),
+            frost_center: hex(0x2a2c31),
+            frost_edge: hex(0x1c1d21),
+            text: hex(0xf5f5f7),
+            text_muted: hex(0x8d8d95),
+            well: Color::rgba(255, 255, 255, 0x0f),
+            group_tint: hex(0xffffff),
+            tabs_lens: hex(0x404040),
+            tabs_track: Color::rgba(255, 255, 255, 0x14),
+            dialog_primary: hex(0x0091ff),
+            destructive: hex(0xff4245),
+            clear_tint: hex(0x000000),
+            panel_fill: Color::rgba(255, 255, 255, 0x0d),
+            panel_border: Color::rgba(255, 255, 255, 0x1a),
+        }
+    }
+}
+
+impl Default for Tokens {
+    fn default() -> Self {
+        Self {
+            light: Palette::light(),
+            dark: Palette::dark(),
+            radius: Radii { panel: 16, menu: 24, menu_item: 16, dialog: 38, toast: 22 },
+            space: Space { control: 8, row: 12, panel_padding: 16, panel: 12 },
+            row: RowHeights { sm: 32, md: 40, lg: 48 },
+            font: FontToken { family: None },
+            motion: Motion { tempo: Tempo::Default, reduce: false },
+        }
+    }
+}
+
+impl Tokens {
+    /// The dark or the light colours.
+    pub fn palette(&self, dark: bool) -> &Palette {
+        if dark { &self.dark } else { &self.light }
+    }
+}
+
+/// Why a token file couldn't be used.
+#[derive(Debug)]
+pub enum TokensError {
+    /// The file isn't JSON, or a value is wrong; `path` is the key, such as `dark.accent`.
+    Json { path: String, message: String },
+    Io(std::io::Error),
+}
+
+impl fmt::Display for TokensError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Json { path, message } if path.is_empty() || path == "." => {
+                write!(f, "tokens.json: {message}")
+            }
+            Self::Json { path, message } => write!(f, "tokens.json: {path}: {message}"),
+            Self::Io(e) => write!(f, "tokens.json: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for TokensError {}
+
+impl From<std::io::Error> for TokensError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// Reads a token file and lays it over the defaults: objects merge key by key, and any
+/// other value replaces the default. Unknown keys are errors, so typos don't pass silently.
+pub fn parse(json: &str) -> Result<Tokens, TokensError> {
+    let json_error = |e: serde_json::Error| TokensError::Json {
+        path: String::new(),
+        message: e.to_string(),
+    };
+    let file: Value = serde_json::from_str(json).map_err(json_error)?;
+    if !file.is_object() {
+        return Err(TokensError::Json {
+            path: String::new(),
+            message: "expected a JSON object".into(),
+        });
+    }
+    let mut merged = serde_json::to_value(Tokens::default()).map_err(json_error)?;
+    merge(&mut merged, file);
+    serde_path_to_error::deserialize(merged).map_err(|e| TokensError::Json {
+        path: e.path().to_string(),
+        message: e.into_inner().to_string(),
+    })
+}
+
+fn merge(base: &mut Value, over: Value) {
+    match (base, over) {
+        (Value::Object(base), Value::Object(over)) => {
+            for (key, value) in over {
+                match base.get_mut(&key) {
+                    Some(slot) => merge(slot, value),
+                    None => {
+                        base.insert(key, value);
+                    }
+                }
+            }
+        }
+        (slot, value) => *slot = value,
+    }
+}
