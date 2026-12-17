@@ -17,6 +17,7 @@ pub mod theme;
 #[cfg(feature = "render")]
 pub mod toast;
 pub mod tokens;
+pub mod wallpaper;
 
 pub use color::Color;
 pub use tokens::{Kit, Tokens};

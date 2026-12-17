@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::Color;
@@ -48,15 +48,64 @@ pub struct Palette {
     pub dialog_primary: Color,
     /// Words of a loss the user didn't choose.
     pub destructive: Color,
-    /// What clear glass is tinted with. `None` (the default): the page's own
-    /// colour, `surface`, so glass over the bare page matches it and only its
-    /// rim, bend and shadow show. The kit tints it white on a light page and
+    /// What clear glass is tinted with: the wallpaper's colour (the default),
+    /// the page's own, or a colour. The kit tints it white on a light page and
     /// black on a dark one, which reads as a dark hole over a flat dark page.
     #[serde(default)]
-    pub clear_tint: Option<Color>,
+    pub clear_tint: Tint,
+    /// How much of the tint covers what shows through clear glass, 0 to 1.
+    #[serde(default = "default_tint_amount")]
+    pub clear_tint_amount: f32,
     /// A plain panel (sidebar, inspector), laid over `surface`.
     pub panel_fill: Color,
     pub panel_border: Color,
+    /// The wallpaper's tint for this tone, once [`crate::wallpaper`] has found
+    /// it. Not part of the file.
+    #[serde(skip)]
+    pub wallpaper: Option<Color>,
+}
+
+/// Where clear glass gets its tint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tint {
+    /// The wallpaper's colour, as Material You draws a container in it. The
+    /// page's colour until the wallpaper's is known, or when there is none.
+    #[default]
+    Wallpaper,
+    /// The page's own colour, `surface`: over the bare page only the glass's
+    /// rim, bend and shadow show.
+    Page,
+    Color(Color),
+}
+
+/// The file writes a tint as `"wallpaper"`, `"page"` or a colour; `null`
+/// is the page, as it was before the wallpaper.
+impl Serialize for Tint {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Wallpaper => serializer.serialize_str("wallpaper"),
+            Self::Page => serializer.serialize_str("page"),
+            Self::Color(color) => color.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Tint {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Option::<String>::deserialize(deserializer)?.as_deref() {
+            None | Some("page") => Ok(Self::Page),
+            Some("wallpaper") => Ok(Self::Wallpaper),
+            Some(other) => Color::from_hex(other).map(Self::Color).map_err(|_| {
+                serde::de::Error::custom(format!(
+                    "expected \"wallpaper\", \"page\" or a colour, got {other:?}"
+                ))
+            }),
+        }
+    }
+}
+
+const fn default_tint_amount() -> f32 {
+    0.6
 }
 
 /// Corner radii in logical pixels. Pills are always fully round and have no token.
@@ -121,9 +170,14 @@ const fn hex(v: u32) -> Color {
 }
 
 impl Palette {
-    /// What clear glass is tinted with: `clear_tint`, or else the page's colour.
+    /// What clear glass is tinted with: as `clear_tint` says, the page's colour
+    /// while the wallpaper's isn't known.
     pub fn glass_tint(&self) -> Color {
-        self.clear_tint.unwrap_or(self.surface)
+        match self.clear_tint {
+            Tint::Wallpaper => self.wallpaper.unwrap_or(self.surface),
+            Tint::Page => self.surface,
+            Tint::Color(color) => color,
+        }
     }
 
     /// The kit's light colours.
@@ -145,9 +199,11 @@ impl Palette {
             tabs_track: Color::rgba(0, 0, 0, 0x0d),
             dialog_primary: hex(0x0088ff),
             destructive: hex(0xff383c),
-            clear_tint: None,
+            clear_tint: Tint::Wallpaper,
+            clear_tint_amount: default_tint_amount(),
             panel_fill: Color::rgba(0, 0, 0, 0x0d),
             panel_border: Color::rgba(0, 0, 0, 0x1a),
+            wallpaper: None,
         }
     }
 
@@ -170,9 +226,11 @@ impl Palette {
             tabs_track: Color::rgba(255, 255, 255, 0x14),
             dialog_primary: hex(0x0091ff),
             destructive: hex(0xff4245),
-            clear_tint: None,
+            clear_tint: Tint::Wallpaper,
+            clear_tint_amount: default_tint_amount(),
             panel_fill: Color::rgba(255, 255, 255, 0x0d),
             panel_border: Color::rgba(255, 255, 255, 0x1a),
+            wallpaper: None,
         }
     }
 }

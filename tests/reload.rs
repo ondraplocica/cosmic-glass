@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use cosmic::iced::futures::StreamExt;
 use cosmic_glass::Color;
-use cosmic_glass::reload::{Reloader, load, watch_path};
-use cosmic_glass::tokens::Tokens;
+use cosmic_glass::reload::{Reloader, load, save_tint, watch_path};
+use cosmic_glass::tokens::{Tint, Tokens};
 
 fn write(dir: &Path, json: &str) {
     fs::write(dir.join("tokens.json"), json).unwrap();
@@ -75,4 +75,33 @@ async fn watch_creates_missing_dir_and_sees_new_file() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     write(&glass, r#"{"row":{"lg":50}}"#);
     assert_eq!(next(&mut s).await.row.lg, 50);
+}
+
+/// The settings write only the tint, keeping the rest of the file.
+#[test]
+fn saving_the_tint_keeps_the_rest_of_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tokens.json");
+    write(dir.path(), RED);
+    save_tint(&path, Tint::Color(Color::rgb(0x74, 0x62, 0xa9)), 0.456).unwrap();
+    let tokens = load(&path).unwrap();
+    assert_eq!(tokens.dark.accent, Color::rgb(255, 0, 0));
+    for palette in [&tokens.dark, &tokens.light] {
+        assert_eq!(palette.clear_tint, Tint::Color(Color::rgb(0x74, 0x62, 0xa9)));
+        assert_eq!(palette.clear_tint_amount, 0.46);
+    }
+    save_tint(&path, Tint::Wallpaper, 0.6).unwrap();
+    assert_eq!(load(&path).unwrap().light.clear_tint, Tint::Wallpaper);
+    assert!(fs::read_to_string(&path).unwrap().contains("\"clearTintAmount\": 0.6\n"));
+}
+
+#[test]
+fn saving_the_tint_creates_the_file_and_never_clobbers_a_broken_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("glass").join("tokens.json");
+    save_tint(&path, Tint::Page, 0.6).unwrap();
+    assert_eq!(load(&path).unwrap().dark.clear_tint, Tint::Page);
+    fs::write(&path, "{ not json").unwrap();
+    assert!(save_tint(&path, Tint::Wallpaper, 0.6).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
 }

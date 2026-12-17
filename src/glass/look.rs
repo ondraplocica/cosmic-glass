@@ -96,7 +96,7 @@ impl Look {
         Self {
             material: Material::Clear,
             surface: palette.surface,
-            tint: 0.6,
+            tint: palette.clear_tint_amount.clamp(0.0, 1.0),
             tint_color: palette.glass_tint(),
             blur: 0.0,
             frost_mix: 1.0,

@@ -1,5 +1,5 @@
 use cosmic_glass::Color;
-use cosmic_glass::tokens::{Tempo, Tokens, parse};
+use cosmic_glass::tokens::{Tempo, Tint, Tokens, parse};
 
 #[test]
 fn defaults_match_the_kit() {
@@ -79,16 +79,40 @@ fn the_track_on_the_page_is_the_kits_grey() {
     assert!(close(on_dark, Color::from_hex("#34353b").unwrap()), "{on_dark:?}");
 }
 
-/// Clear glass takes the page's colour unless the file names a tint.
+/// Clear glass takes the wallpaper's colour unless the file says otherwise, and
+/// the page's while the wallpaper's isn't known.
 #[test]
-fn clear_glass_is_tinted_with_the_page_unless_told_otherwise() {
+fn clear_glass_is_tinted_by_the_wallpaper_unless_told_otherwise() {
     let tokens = Tokens::default();
     for dark in [false, true] {
         let palette = tokens.palette(dark);
-        assert_eq!(palette.clear_tint, None);
+        assert_eq!(palette.clear_tint, Tint::Wallpaper);
+        assert_eq!(palette.clear_tint_amount, 0.6);
+        assert_eq!(palette.wallpaper, None);
         assert_eq!(palette.glass_tint(), palette.surface);
     }
-    let tokens = parse(r##"{ "dark": { "clearTint": "#282828" }, "light": { "surface": "#ffffff" } }"##).unwrap();
+    let mut tokens = tokens;
+    tokens.dark.wallpaper = Some(Color::rgb(1, 2, 3));
+    assert_eq!(tokens.dark.glass_tint(), Color::rgb(1, 2, 3));
+
+    let tokens = parse(r##"{ "dark": { "clearTint": "#282828" }, "light": { "surface": "#ffffff", "clearTint": "page" } }"##).unwrap();
     assert_eq!(tokens.palette(true).glass_tint(), Color::from_hex("#282828").unwrap());
     assert_eq!(tokens.palette(false).glass_tint(), Color::rgb(255, 255, 255));
+}
+
+/// Files written before the wallpaper tint said `null` for the page's colour.
+#[test]
+fn a_null_tint_is_the_page() {
+    let tokens = parse(r#"{ "dark": { "clearTint": null, "clearTintAmount": 0.25 } }"#).unwrap();
+    assert_eq!(tokens.dark.clear_tint, Tint::Page);
+    assert_eq!(tokens.dark.clear_tint_amount, 0.25);
+    assert_eq!(tokens.light.clear_tint, Tint::Wallpaper);
+}
+
+#[test]
+fn a_wrong_tint_names_its_key() {
+    let err = parse(r#"{ "dark": { "clearTint": "purple" } }"#).unwrap_err();
+    let message = err.to_string();
+    assert!(message.contains("dark.clearTint"), "{message}");
+    assert!(message.contains("wallpaper"), "{message}");
 }

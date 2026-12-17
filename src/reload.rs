@@ -1,7 +1,8 @@
 //! Loading and watching the token file.
 //!
 //! A missing file means the kit defaults. A file that doesn't parse leaves the last good
-//! tokens in place and logs one warning. Saving the file restyles running apps.
+//! tokens in place and logs one warning. Saving the file restyles running apps, and so
+//! does changing the wallpaper when glass is tinted by it.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,7 +15,11 @@ use std::ffi::OsStr;
 use notify_debouncer_full::notify::{Event, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, new_debouncer};
 
-use crate::tokens::{Tokens, TokensError, parse};
+use serde_json::Value;
+
+use crate::Color;
+use crate::tokens::{Tint, Tokens, TokensError, parse};
+use crate::wallpaper;
 
 /// `$XDG_CONFIG_HOME/glass/tokens.json`.
 pub fn default_path() -> PathBuf {
@@ -34,20 +39,58 @@ pub fn load(path: &Path) -> Result<Tokens, TokensError> {
     }
 }
 
+/// The tokens of [`default_path`] with the desktop wallpaper's tint as far as it
+/// is known without reading the image, for an app's first frame; [`watch`] then
+/// brings the rest. A file that can't be used gives the defaults.
+pub fn load_desktop() -> Tokens {
+    let mut tokens = load(&default_path()).unwrap_or_else(|err| {
+        log::warn!("{err}; using the default tokens");
+        Tokens::default()
+    });
+    if let Some(session) = wallpaper::session_path() {
+        wallpaper::apply(&mut tokens, &session, false);
+    }
+    tokens
+}
+
 /// Keeps the last good tokens of one file.
 pub struct Reloader {
     path: PathBuf,
+    /// The wallpaper's session file, when glass may be tinted by the wallpaper.
+    session: Option<PathBuf>,
     last_good: Tokens,
 }
 
 impl Reloader {
     /// Loads the file once. If it can't be used, logs one warning and starts from the defaults.
     pub fn new(path: PathBuf) -> Self {
-        let last_good = load(&path).unwrap_or_else(|err| {
+        Self::with_wallpaper(path, None)
+    }
+
+    /// As [`Reloader::new`], and tints glass with the wallpaper `session` names
+    /// (see [`wallpaper::apply`]), reading the image when it must.
+    pub fn with_wallpaper(path: PathBuf, session: Option<PathBuf>) -> Self {
+        let mut reloader = Self {
+            path,
+            session,
+            last_good: Tokens::default(),
+        };
+        reloader.last_good = reloader.load().unwrap_or_else(|err| {
             log::warn!("{err}; using the default tokens");
-            Tokens::default()
+            reloader.with_tint(Tokens::default())
         });
-        Self { path, last_good }
+        reloader
+    }
+
+    fn load(&self) -> Result<Tokens, TokensError> {
+        load(&self.path).map(|tokens| self.with_tint(tokens))
+    }
+
+    fn with_tint(&self, mut tokens: Tokens) -> Tokens {
+        if let Some(session) = &self.session {
+            wallpaper::apply(&mut tokens, session, true);
+        }
+        tokens
     }
 
     pub fn current(&self) -> &Tokens {
@@ -57,7 +100,7 @@ impl Reloader {
     /// Reads the file again. Returns the new tokens only when they parsed and differ from the
     /// last good ones; on an error, logs one warning and keeps the last good tokens.
     pub fn reload(&mut self) -> Option<Tokens> {
-        match load(&self.path) {
+        match self.load() {
             Ok(tokens) if tokens != self.last_good => {
                 self.last_good = tokens.clone();
                 Some(tokens)
@@ -83,17 +126,44 @@ fn is_change(event: &Event, name: Option<&OsStr>) -> bool {
 /// renaming a new file over the old one are seen, and creates the directory if it is missing.
 /// The watch starts before the first read, so a change made meanwhile isn't missed.
 pub fn watch_path(path: PathBuf) -> impl Stream<Item = Tokens> + Send + 'static {
+    watch_paths(path, None)
+}
+
+/// As [`watch_path`], and tints glass with the wallpaper `session` names, again
+/// each time it changes.
+pub fn watch_paths(
+    path: PathBuf,
+    session: Option<PathBuf>,
+) -> impl Stream<Item = Tokens> + Send + 'static {
     stream::channel(4, move |mut output: mpsc::Sender<Tokens>| async move {
         let (events, mut changes) = mpsc::unbounded::<()>();
-        let debouncer = start_watching(&path, events);
-        let mut reloader = Reloader::new(path);
+        let debouncer = start_watching(&path, events.clone(), true);
+        // The session's directory is the shell's own: watched only if it is there.
+        let _session_watch = session
+            .as_deref()
+            .and_then(|session| start_watching(session, events, false));
+        // Reading a wallpaper takes a moment: away from the app's executor.
+        let Ok(mut reloader) =
+            tokio::task::spawn_blocking(move || Reloader::with_wallpaper(path, session)).await
+        else {
+            return;
+        };
         if output.send(reloader.current().clone()).await.is_err() {
             return;
         }
         let Some(_debouncer) = debouncer else { return };
 
         while changes.next().await.is_some() {
-            if let Some(tokens) = reloader.reload()
+            let Ok((back, tokens)) = tokio::task::spawn_blocking(move || {
+                let tokens = reloader.reload();
+                (reloader, tokens)
+            })
+            .await
+            else {
+                return;
+            };
+            reloader = back;
+            if let Some(tokens) = tokens
                 && output.send(tokens).await.is_err()
             {
                 return;
@@ -102,14 +172,19 @@ pub fn watch_path(path: PathBuf) -> impl Stream<Item = Tokens> + Send + 'static 
     })
 }
 
-/// Watches the directory of `path` and signals `events` on each change to the file. Logs one
-/// warning and returns `None` if it can't.
+/// Watches the directory of `path` and signals `events` on each change to the file,
+/// creating the directory first if `create`. Logs one warning and returns `None` if it can't.
 fn start_watching(
     path: &Path,
     events: mpsc::UnboundedSender<()>,
+    create: bool,
 ) -> Option<impl Send + 'static> {
     let dir = path.parent()?.to_path_buf();
     let name = path.file_name().map(ToOwned::to_owned);
+    let shown = path.display().to_string();
+    if !create && !dir.is_dir() {
+        return None;
+    }
     if let Err(err) = std::fs::create_dir_all(&dir) {
         log::warn!("{}: {err}; tokens won't reload", dir.display());
         return None;
@@ -125,7 +200,7 @@ fn start_watching(
             }
             Err(errors) => {
                 for err in errors {
-                    log::warn!("watching the token file: {err}");
+                    log::warn!("watching {shown}: {err}");
                 }
             }
         },
@@ -133,7 +208,7 @@ fn start_watching(
     let mut debouncer = match debouncer {
         Ok(debouncer) => debouncer,
         Err(err) => {
-            log::warn!("watching the token file: {err}; tokens won't reload");
+            log::warn!("watching {}: {err}; tokens won't reload", path.display());
             return None;
         }
     };
@@ -144,9 +219,54 @@ fn start_watching(
     Some(debouncer)
 }
 
-/// The tokens of [`default_path`], for an app's `subscription`.
+/// The tokens of [`default_path`], tinted by the desktop's wallpaper, for an app's
+/// `subscription`.
 pub fn watch() -> Subscription<Tokens> {
-    Subscription::run(|| watch_path(default_path()))
+    Subscription::run(|| watch_paths(default_path(), wallpaper::session_path()))
+}
+
+/// Sets how clear glass is tinted, in light and dark, in the token file at `path`,
+/// keeping the rest of the file. Running apps follow.
+pub fn save_tint(path: &Path, tint: Tint, amount: f32) -> Result<(), TokensError> {
+    let mut file = match std::fs::read_to_string(path) {
+        Ok(json) => serde_json::from_str::<Value>(&json).map_err(|e| TokensError::Json {
+            path: String::new(),
+            message: e.to_string(),
+        })?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Object(Default::default()),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(object) = file.as_object_mut() else {
+        return Err(TokensError::Json {
+            path: String::new(),
+            message: "expected a JSON object".into(),
+        });
+    };
+    let tint = match tint {
+        Tint::Wallpaper => Value::from("wallpaper"),
+        Tint::Page => Value::from("page"),
+        Tint::Color(color) => Value::from(Color::to_hex(color)),
+    };
+    // Two decimals, and as f64 so that 0.6 is written as 0.6.
+    let amount = (f64::from(amount.clamp(0.0, 1.0)) * 100.0).round() / 100.0;
+    for tone in ["light", "dark"] {
+        let palette = object
+            .entry(tone)
+            .or_insert_with(|| Value::Object(Default::default()));
+        if let Some(palette) = palette.as_object_mut() {
+            palette.insert("clearTint".into(), tint.clone());
+            palette.insert("clearTintAmount".into(), Value::from(amount));
+        }
+    }
+    // Validate before writing, so a bad value never reaches running apps.
+    let json = serde_json::to_string_pretty(&file).unwrap_or_default();
+    parse(&json)?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let temp = dir.join(".tokens.json.new");
+    std::fs::write(&temp, json + "\n")?;
+    std::fs::rename(&temp, path)?;
+    Ok(())
 }
 
 #[cfg(test)]

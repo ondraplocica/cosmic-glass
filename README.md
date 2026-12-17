@@ -40,12 +40,28 @@ start-up, so a family set here only reaches text drawn in libcosmic's named font
 The colours named as in the kit's `tokens.ts` are `surface`, `track`, `accent`, `accentDeep`,
 `frostCenter`, `frostEdge`, `text`, `textMuted` and `well`. The others are colours the kit's
 components hard-code: `groupTint`, `tabsLens`, `tabsTrack`, `dialogPrimary`, `destructive`,
-`clearTint`, `panelFill` and `panelBorder`. `clearTint` is `null` unless set: clear glass is
-then tinted with `surface`, the page's own colour, where the kit uses white or black.
+`clearTint`, `panelFill` and `panelBorder`.
+
+`clearTint` says what clear glass is tinted with, where the kit uses white or black:
+
+- `"wallpaper"` (the default): the desktop wallpaper's colour. The wallpaper is the one
+  DankMaterialShell's session names (`$XDG_STATE_HOME/DankMaterialShell/session.json`). The
+  tint is Material You's primary container of its main colour, as matugen works it out, and
+  it follows when the wallpaper changes. Until the colour is known, or without that session,
+  the glass takes the page's colour. An image's colour is cached in
+  `$XDG_CACHE_HOME/glass/wallpaper.json`.
+- `"page"` (or `null`): `surface`, the page's own colour.
+- a colour, such as `"#7462a9"`.
+
+`clearTintAmount` (0 to 1, default 0.6) is how much of the tint covers what shows through.
+`reload::save_tint` writes both into a token file for a settings page, keeping the rest.
 
 ## In an app
 
 ```rust
+// first frame
+let tokens = cosmic_glass::reload::load_desktop();
+
 // subscription
 cosmic_glass::reload::watch().map(Message::GlassTokens)
 cosmic_glass::appearance::color_scheme().map(Message::ColorScheme)
