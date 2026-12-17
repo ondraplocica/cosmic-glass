@@ -58,6 +58,7 @@ pub struct Dialog<'a, Message> {
     icon: Option<Element<'a, Message>>,
     body: Option<Cow<'a, str>>,
     controls: Vec<Element<'a, Message>>,
+    note: Option<Cow<'a, str>>,
     primary_action: Option<Element<'a, Message>>,
     secondary_action: Option<Element<'a, Message>>,
     tertiary_action: Option<Element<'a, Message>>,
@@ -76,6 +77,7 @@ pub fn dialog<'a, Message>(kit: &Kit) -> Dialog<'a, Message> {
         icon: None,
         body: None,
         controls: Vec::new(),
+        note: None,
         primary_action: None,
         secondary_action: None,
         tertiary_action: None,
@@ -108,6 +110,15 @@ impl<'a, Message> Dialog<'a, Message> {
 
     pub fn control(mut self, control: impl Into<Element<'a, Message>>) -> Self {
         self.controls.push(control.into());
+        self
+    }
+
+    /// A line under the controls, such as why the main action is off ("A
+    /// file with this name already exists"). Where libcosmic's dialogs put
+    /// such words in the tertiary action, the kit's has no room: its third
+    /// action is a button. A later note replaces an earlier one.
+    pub fn note(mut self, note: impl Into<Cow<'a, str>>) -> Self {
+        self.note = Some(note.into());
         self
     }
 
@@ -228,6 +239,15 @@ impl<'a, Message: Clone + 'static> From<Dialog<'a, Message>> for Element<'a, Mes
                 words_col = words_col.push(widget::space::vertical().height(Length::Fixed(GAP)));
             }
             words_col = words_col.push(control);
+            above = true;
+        }
+        if let Some(note) = dialog.note {
+            if above {
+                words_col = words_col.push(widget::space::vertical().height(Length::Fixed(GAP - 8.0)));
+            }
+            let mut muted = ink;
+            muted.a *= 0.7;
+            words_col = words_col.push(words(note, 13.0, 18.0, muted, false).width(Length::Fill));
             above = true;
         }
 
