@@ -15,8 +15,11 @@ pub fn builder(tokens: &Tokens, dark: bool) -> ThemeBuilder {
     let p = tokens.palette(dark);
     let mut b = if dark { ThemeBuilder::dark() } else { ThemeBuilder::light() };
 
-    b.bg_color = Some(p.surface.into());
-    b.primary_container_bg = Some(p.panel_fill.over(p.surface).into());
+    // The page lets the desktop through as `page_opacity` says; what libcosmic
+    // derives from it (containers, dividers) keeps that alpha, text doesn't.
+    let opacity = p.page_opacity;
+    b.bg_color = Some(p.surface.with_opacity(opacity).into());
+    b.primary_container_bg = Some(p.panel_fill.over(p.surface).with_opacity(opacity).into());
     b.accent = Some(p.accent.into());
     b.destructive = Some(p.destructive.into());
     b.text_tint = Some(p.text.into());

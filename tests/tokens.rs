@@ -133,3 +133,14 @@ fn a_font_without_mono_still_parses() {
     let direct: FontToken = serde_json::from_str(r#"{"family": null}"#).unwrap();
     assert_eq!(direct.mono.as_deref(), Some("Geist Mono"));
 }
+
+/// The page lets the desktop through unless the file says otherwise.
+#[test]
+fn the_page_is_see_through_unless_told_otherwise() {
+    let tokens = Tokens::default();
+    assert_eq!(tokens.dark.page_opacity, 0.7);
+    assert_eq!(tokens.light.page_opacity, 0.7);
+    let tokens = parse(r##"{ "dark": { "pageOpacity": 1 } }"##).unwrap();
+    assert_eq!(tokens.dark.page_opacity, 1.0);
+    assert_eq!(tokens.light.page_opacity, 0.7);
+}

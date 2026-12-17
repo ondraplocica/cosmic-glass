@@ -228,6 +228,40 @@ pub fn watch() -> Subscription<Tokens> {
 /// Sets how clear glass is tinted, in light and dark, in the token file at `path`,
 /// keeping the rest of the file. Running apps follow.
 pub fn save_tint(path: &Path, tint: Tint, amount: f32) -> Result<(), TokensError> {
+    let tint = match tint {
+        Tint::Wallpaper => Value::from("wallpaper"),
+        Tint::Page => Value::from("page"),
+        Tint::Color(color) => Value::from(Color::to_hex(color)),
+    };
+    let amount = two_decimals(amount);
+    save_palettes(path, |palette| {
+        palette.insert("clearTint".into(), tint.clone());
+        palette.insert("clearTintAmount".into(), Value::from(amount));
+    })
+}
+
+/// Sets how much the page hides the desktop behind the window, in light and dark,
+/// in the token file at `path`, keeping the rest of the file. Running apps follow.
+pub fn save_page_opacity(path: &Path, opacity: f32) -> Result<(), TokensError> {
+    let opacity = two_decimals(opacity);
+    save_palettes(path, |palette| {
+        palette.insert("pageOpacity".into(), Value::from(opacity));
+    })
+}
+
+/// `value` clamped to 0 to 1, to two decimals, and as f64 so that 0.6 is written
+/// as 0.6.
+fn two_decimals(value: f32) -> f64 {
+    (f64::from(value.clamp(0.0, 1.0)) * 100.0).round() / 100.0
+}
+
+/// Applies `change` to the light and the dark palette of the token file at `path`,
+/// which it creates if there is none. A file that isn't valid JSON, or wouldn't be
+/// valid tokens after the change, is left as it is.
+fn save_palettes(
+    path: &Path,
+    change: impl Fn(&mut serde_json::Map<String, Value>),
+) -> Result<(), TokensError> {
     let mut file = match std::fs::read_to_string(path) {
         Ok(json) => serde_json::from_str::<Value>(&json).map_err(|e| TokensError::Json {
             path: String::new(),
@@ -242,20 +276,12 @@ pub fn save_tint(path: &Path, tint: Tint, amount: f32) -> Result<(), TokensError
             message: "expected a JSON object".into(),
         });
     };
-    let tint = match tint {
-        Tint::Wallpaper => Value::from("wallpaper"),
-        Tint::Page => Value::from("page"),
-        Tint::Color(color) => Value::from(Color::to_hex(color)),
-    };
-    // Two decimals, and as f64 so that 0.6 is written as 0.6.
-    let amount = (f64::from(amount.clamp(0.0, 1.0)) * 100.0).round() / 100.0;
     for tone in ["light", "dark"] {
         let palette = object
             .entry(tone)
             .or_insert_with(|| Value::Object(Default::default()));
         if let Some(palette) = palette.as_object_mut() {
-            palette.insert("clearTint".into(), tint.clone());
-            palette.insert("clearTintAmount".into(), Value::from(amount));
+            change(palette);
         }
     }
     // Validate before writing, so a bad value never reaches running apps.

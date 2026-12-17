@@ -56,6 +56,10 @@ pub struct Palette {
     /// How much of the tint covers what shows through clear glass, 0 to 1.
     #[serde(default = "default_tint_amount")]
     pub clear_tint_amount: f32,
+    /// How much the page hides what lies behind the window, 0 to 1. Below 1 the
+    /// desktop shows through the page, as the compositor blurs it.
+    #[serde(default = "default_page_opacity")]
+    pub page_opacity: f32,
     /// A plain panel (sidebar, inspector), laid over `surface`.
     pub panel_fill: Color,
     pub panel_border: Color,
@@ -106,6 +110,10 @@ impl<'de> Deserialize<'de> for Tint {
 
 const fn default_tint_amount() -> f32 {
     0.6
+}
+
+const fn default_page_opacity() -> f32 {
+    0.7
 }
 
 /// Corner radii in logical pixels. Pills are always fully round and have no token.
@@ -208,6 +216,7 @@ impl Palette {
             destructive: hex(0xff383c),
             clear_tint: Tint::Wallpaper,
             clear_tint_amount: default_tint_amount(),
+            page_opacity: default_page_opacity(),
             panel_fill: Color::rgba(0, 0, 0, 0x0d),
             panel_border: Color::rgba(0, 0, 0, 0x1a),
             wallpaper: None,
@@ -235,6 +244,7 @@ impl Palette {
             destructive: hex(0xff4245),
             clear_tint: Tint::Wallpaper,
             clear_tint_amount: default_tint_amount(),
+            page_opacity: default_page_opacity(),
             panel_fill: Color::rgba(255, 255, 255, 0x0d),
             panel_border: Color::rgba(255, 255, 255, 0x1a),
             wallpaper: None,

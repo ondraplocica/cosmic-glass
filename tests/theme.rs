@@ -6,7 +6,8 @@ use cosmic_glass::tokens::Tokens;
 #[test]
 fn builder_uses_kit_colours_in_dark() {
     let b = builder(&Tokens::default(), true);
-    assert_eq!(b.bg_color, Some(Color::rgb(0x17, 0x18, 0x1c).into()));
+    // The page at its default opacity, 0.7.
+    assert_eq!(b.bg_color, Some(Color::rgba(0x17, 0x18, 0x1c, 0xb3).into()));
     assert_eq!(b.accent, Some(Color::rgb(0x32, 0x91, 0xff).into()));
     assert_eq!(b.destructive, Some(Color::rgb(0xff, 0x42, 0x45).into()));
     assert_eq!(b.text_tint, Some(Color::rgb(0xf5, 0xf5, 0xf7).into()));
@@ -15,7 +16,7 @@ fn builder_uses_kit_colours_in_dark() {
 #[test]
 fn builder_uses_light_palette_in_light() {
     let b = builder(&Tokens::default(), false);
-    assert_eq!(b.bg_color, Some(Color::rgb(0xde, 0xdf, 0xe2).into()));
+    assert_eq!(b.bg_color, Some(Color::rgba(0xde, 0xdf, 0xe2, 0xb3).into()));
     assert_eq!(b.destructive, Some(Color::rgb(0xff, 0x38, 0x3c).into()));
 }
 
@@ -23,8 +24,17 @@ fn builder_uses_light_palette_in_light() {
 fn panel_colour_is_composited() {
     assert_eq!(
         builder(&Tokens::default(), true).primary_container_bg,
-        Some(Color::rgb(0x23, 0x24, 0x28).into())
+        Some(Color::rgba(0x23, 0x24, 0x28, 0xb3).into())
     );
+}
+
+#[test]
+fn an_opaque_page_hides_the_desktop() {
+    let mut t = Tokens::default();
+    t.dark.page_opacity = 1.0;
+    let b = builder(&t, true);
+    assert_eq!(b.bg_color, Some(Color::rgb(0x17, 0x18, 0x1c).into()));
+    assert_eq!(b.primary_container_bg, Some(Color::rgb(0x23, 0x24, 0x28).into()));
 }
 
 #[test]

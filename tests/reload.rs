@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use cosmic::iced::futures::StreamExt;
 use cosmic_glass::Color;
-use cosmic_glass::reload::{Reloader, load, save_tint, watch_path};
+use cosmic_glass::reload::{Reloader, load, save_page_opacity, save_tint, watch_path};
 use cosmic_glass::tokens::{Tint, Tokens};
 
 fn write(dir: &Path, json: &str) {
@@ -104,4 +104,22 @@ fn saving_the_tint_creates_the_file_and_never_clobbers_a_broken_one() {
     fs::write(&path, "{ not json").unwrap();
     assert!(save_tint(&path, Tint::Wallpaper, 0.6).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
+}
+
+#[test]
+fn saving_the_page_opacity_keeps_the_rest_of_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tokens.json");
+    write(dir.path(), RED);
+    save_tint(&path, Tint::Page, 0.3).unwrap();
+    save_page_opacity(&path, 0.854).unwrap();
+    let tokens = load(&path).unwrap();
+    assert_eq!(tokens.dark.accent, Color::rgb(255, 0, 0));
+    for palette in [&tokens.dark, &tokens.light] {
+        assert_eq!(palette.page_opacity, 0.85);
+        assert_eq!(palette.clear_tint, Tint::Page);
+        assert_eq!(palette.clear_tint_amount, 0.3);
+    }
+    save_page_opacity(&path, 7.0).unwrap();
+    assert_eq!(load(&path).unwrap().dark.page_opacity, 1.0);
 }

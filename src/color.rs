@@ -78,6 +78,12 @@ impl Color {
         };
         Color::rgb(mix(self.r, below.r), mix(self.g, below.g), mix(self.b, below.b))
     }
+
+    /// This colour with `opacity` (0 to 1) as its alpha.
+    pub fn with_opacity(self, opacity: f32) -> Color {
+        let a = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
+        Color { a, ..self }
+    }
 }
 
 impl From<Color> for cosmic::iced::Color {

@@ -61,6 +61,12 @@ components hard-code: `groupTint`, `tabsLens`, `tabsTrack`, `dialogPrimary`, `de
 `clearTintAmount` (0 to 1, default 0.6) is how much of the tint covers what shows through.
 `reload::save_tint` writes both into a token file for a settings page, keeping the rest.
 
+`pageOpacity` (0 to 1, default 0.7) is how much the page hides the desktop behind the
+window. Below 1 the desktop shows through the page, as the compositor blurs it; the app's
+window must be transparent for that (`cosmic::app::Settings::transparent`). The panels
+libcosmic draws on the page take the same opacity; text and glass stay opaque.
+`reload::save_page_opacity` writes it, keeping the rest of the file.
+
 ## In an app
 
 ```rust
