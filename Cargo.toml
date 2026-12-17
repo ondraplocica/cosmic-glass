@@ -1,0 +1,44 @@
+[package]
+name = "cosmic-glass"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "Liquid glass design system for libcosmic apps, ported from the liquid glass kit"
+repository = "https://github.com/ondraplocica/cosmic-glass"
+
+[dependencies]
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "settings"] }
+dirs = "7"
+log = "0.4"
+notify-debouncer-full = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1"
+
+[dependencies.libcosmic]
+git = "https://github.com/pop-os/libcosmic.git"
+default-features = false
+features = ["tokio", "winit", "wgpu"]
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+
+# The window surface must be copyable for glass to see what is behind it:
+# https://github.com/ondraplocica/iced/tree/backdrop-copy
+[patch."https://github.com/pop-os/libcosmic.git"]
+build_helpers = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_accessibility = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_core = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_debug = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_futures = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_graphics = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_program = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_renderer = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_runtime = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_tiny_skia = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_wgpu = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_widget = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
+iced_winit = { git = "https://github.com/ondraplocica/iced.git", rev = "be9b17cb954343187ca0ee57e6b14cd0643dfe02" }
