@@ -121,7 +121,9 @@ impl Palette {
     pub fn light() -> Self {
         Self {
             surface: hex(0xdedfe2),
-            track: hex(0xc6c5c9),
+            // The kit's #c6c5c9 where it lies on `surface`, and darker than
+            // whatever lighter row it lies on.
+            track: Color::rgba(0, 0, 0, 0x1c),
             accent: hex(0x3291ff),
             accent_deep: hex(0x02458f),
             frost_center: hex(0xf9fafc),
@@ -144,7 +146,9 @@ impl Palette {
     pub fn dark() -> Self {
         Self {
             surface: hex(0x17181c),
-            track: hex(0x34353b),
+            // The kit's #34353b where it lies on `surface`, and lighter than
+            // whatever lighter row it lies on.
+            track: Color::rgba(255, 255, 255, 0x20),
             accent: hex(0x3291ff),
             accent_deep: hex(0x02458f),
             frost_center: hex(0x2a2c31),

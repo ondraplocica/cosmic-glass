@@ -61,3 +61,20 @@ fn palette_picks_by_mode() {
     assert_eq!(t.palette(true).surface, t.dark.surface);
     assert_eq!(t.palette(false).surface, t.light.surface);
 }
+
+/// The track is translucent so it shows on rows lighter than the kit's page,
+/// and on the page it is the kit's own grey.
+#[test]
+fn the_track_on_the_page_is_the_kits_grey() {
+    let close = |a: Color, b: Color| {
+        let d = |x: u8, y: u8| (i16::from(x) - i16::from(y)).abs();
+        d(a.r, b.r) <= 3 && d(a.g, b.g) <= 3 && d(a.b, b.b) <= 3
+    };
+    let tokens = Tokens::default();
+    let light = tokens.palette(false);
+    let dark = tokens.palette(true);
+    let on_light = light.track.over(light.surface);
+    let on_dark = dark.track.over(dark.surface);
+    assert!(close(on_light, Color::from_hex("#c6c5c9").unwrap()), "{on_light:?}");
+    assert!(close(on_dark, Color::from_hex("#34353b").unwrap()), "{on_dark:?}");
+}
