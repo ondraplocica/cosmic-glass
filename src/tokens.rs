@@ -183,6 +183,39 @@ impl Tokens {
     pub fn palette(&self, dark: bool) -> &Palette {
         if dark { &self.dark } else { &self.light }
     }
+
+    /// What the components need for a page in this tone.
+    pub fn kit(&self, dark: bool) -> Kit {
+        Kit {
+            dark,
+            palette: self.palette(dark).clone(),
+            radius: self.radius.clone(),
+            space: self.space.clone(),
+            motion: self.motion.clone(),
+        }
+    }
+}
+
+/// The tokens a component reads: the colours of the page's tone, the corners,
+/// the spacing and the motion.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kit {
+    pub dark: bool,
+    pub palette: Palette,
+    pub radius: Radii,
+    pub space: Space,
+    pub motion: Motion,
+}
+
+impl Kit {
+    /// Seconds of motion per second of time: faster at the quick tempo.
+    pub fn pace(&self) -> f32 {
+        match self.motion.tempo {
+            Tempo::Default => 1.0,
+            // The kit's quick menu opens in 250 ms where the default takes about 590.
+            Tempo::Quick => 2.0,
+        }
+    }
 }
 
 /// Why a token file couldn't be used.

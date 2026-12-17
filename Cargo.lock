@@ -937,10 +937,12 @@ dependencies = [
  "iced_wgpu",
  "libcosmic",
  "log",
+ "naga",
  "notify-debouncer-full",
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "slotmap",
  "tempfile",
  "tokio",
 ]

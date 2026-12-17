@@ -80,6 +80,21 @@ impl Color {
     }
 }
 
+impl From<Color> for cosmic::iced::Color {
+    fn from(c: Color) -> Self {
+        cosmic::iced::Color::from_rgba8(c.r, c.g, c.b, f32::from(c.a) / 255.0)
+    }
+}
+
+impl Color {
+    /// This colour at `alpha` times its own opacity, for iced.
+    pub fn iced(self, alpha: f32) -> cosmic::iced::Color {
+        let mut c: cosmic::iced::Color = self.into();
+        c.a *= alpha;
+        c
+    }
+}
+
 impl From<Color> for Srgba {
     fn from(c: Color) -> Self {
         Srgba::new(c.r, c.g, c.b, c.a).into_format()

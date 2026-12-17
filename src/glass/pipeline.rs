@@ -315,7 +315,14 @@ impl shader::Primitive for Primitive {
                 min: [0.5, 0.5],
                 max: [size.0 as f32 - 0.5, size.1 as f32 - 0.5],
             };
-            let data = self.look.uniforms(&self.frame, scale, &backdrop, pipeline.format.is_srgb());
+            let window = viewport.logical_size();
+            let data = self.look.uniforms(
+                &self.frame,
+                scale,
+                &backdrop,
+                pipeline.format.is_srgb(),
+                [window.width, window.height],
+            );
             let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_ne_bytes()).collect();
             queue.write_buffer(&slot.uniforms, 0, &bytes);
         }

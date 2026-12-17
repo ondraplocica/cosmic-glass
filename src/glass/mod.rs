@@ -8,7 +8,7 @@
 mod look;
 mod pipeline;
 
-pub use look::{DESIGN_HEIGHT, Frame, HOVER_GROW, Line, Look, MAX_GROW_PX, Material, PRESS_SCALE};
+pub use look::{CARD_DROPS, DESIGN_HEIGHT, Drop, Frame, HOVER_GROW, Line, Look, MAX_GROW_PX, Material, PRESS_SCALE, is_dark};
 pub use pipeline::{Pipeline, Primitive};
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +29,24 @@ const SHINE_RISE: Tuning = Tuning { omega: 22.0, zeta: 0.62 };
 const SHINE_FADE: Tuning = Tuning { omega: 11.0, zeta: 1.0 };
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// A new glass's slot on the GPU.
+pub(crate) fn new_id() -> u64 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Draws glass that looks like `look` as `frame` has it, in a layer of its own
+/// over everything drawn so far (which it bends).
+pub(crate) fn draw(renderer: &mut Renderer, id: u64, look: Look, frame: Frame, viewport: &Rectangle) {
+    let [x, y, width, height] = frame.canvas;
+    let canvas = Rectangle { x, y, width, height };
+    if frame.opacity <= 0.0 || canvas.intersection(viewport).is_none() {
+        return;
+    }
+    renderer.with_layer(canvas, |renderer| {
+        renderer.draw_primitive(canvas, Primitive { id, look, frame });
+    });
+}
 
 /// Content on liquid glass.
 pub struct Glass<'a, Message> {
@@ -76,7 +94,7 @@ struct State {
 impl State {
     fn new() -> Self {
         Self {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: new_id(),
             hovered: false,
             pressed: false,
             press: Spring::default(),
@@ -136,6 +154,8 @@ impl<Message> Glass<'_, Message> {
             ],
             press: p,
             pointer: (state.shine.x > 1e-3).then_some((state.light_at, state.shine.x)),
+            opacity: 1.0,
+            dim: 0.0,
         }
     }
 }
@@ -284,25 +304,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Glass<'_, Message> {
         let state = tree.state.downcast_ref::<State>();
         let frame = self.frame(state, bounds);
         let [x, y, width, height] = frame.canvas;
-        let canvas = Rectangle {
-            x,
-            y,
-            width,
-            height,
-        };
+        let canvas = Rectangle { x, y, width, height };
         if canvas.intersection(viewport).is_none() {
             return;
         }
-        renderer.with_layer(canvas, |renderer| {
-            renderer.draw_primitive(
-                canvas,
-                Primitive {
-                    id: state.id,
-                    look: self.look,
-                    frame,
-                },
-            );
-        });
+        draw(renderer, state.id, self.look, frame, viewport);
         renderer.with_layer(canvas, |renderer| {
             self.content.as_widget().draw(
                 &tree.children[0],

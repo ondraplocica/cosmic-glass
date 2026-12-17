@@ -10,8 +10,10 @@
 // converted on the way in and out.
 //
 // Left out from the kit: droplets, blobs, glass melting into its neighbours,
-// the rim's mirror of the surroundings, bezel and radial bends, the frost
-// pre-pass. Without the mirror, the rim light's bounce is white.
+// the rim's mirror of the surroundings, the bezel bend, the frost pre-pass.
+// Without the mirror, the rim light's bounce is white. Added for surfaces that
+// the kit draws over the page with CSS: up to three CSS drop shadows and an
+// opacity.
 
 struct Glass {
     // Body centre in frame px (xy), half size in design units (zw).
@@ -56,6 +58,14 @@ struct Glass {
     glow: vec4<f32>,
     // Pointer light: centre, radius, how white.
     pointer: vec4<f32>,
+    // Radial bend per axis (design units; 0: the rim bends along its edge),
+    // opacity of the whole glass, and black laid over the page outside the
+    // body (a dialog dims the page it covers; the glass bends it undimmed).
+    radial: vec4<f32>,
+    // CSS drop shadows: offset down, blur (design units), opacity.
+    drop1: vec4<f32>,
+    drop2: vec4<f32>,
+    drop3: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> g: Glass;
@@ -106,6 +116,59 @@ fn frosted(p: vec2<f32>, sigma: f32) -> vec3<f32> {
         total += w;
     }
     return sum / total;
+}
+
+// Radial bend (the SVG card's): towards the centre, strongest at the rim,
+// fading over the half size. The edge band / 0.35 is the bend depth.
+fn radial_ratio(d: f32) -> f32 {
+    return clamp(1.0 - abs(d) / (min(g.body.z, g.body.w) * g.bend.y / 0.35), 0.0, 1.0);
+}
+
+// d = shape(q): the caller has it already.
+fn radial_bend(q: vec2<f32>, d: f32) -> vec2<f32> {
+    let css_px = g.scale.z;
+    let k = pow(radial_ratio(d), g.bend.x) * (1.0 - smoothstep(-0.5 * css_px, 1.5 * css_px, d));
+    return -q / max(length(q), 1e-4) * k * g.radial.xy;
+}
+
+// Frost after the radial bend: every tap is bent on its own, and taps outside
+// the glass are left out, so the rim keeps its colour.
+fn frosted_radial(q: vec2<f32>, dq: f32, sigma: f32) -> vec3<f32> {
+    let lod = max(log2(sigma * 0.8 * g.scale.x) - 0.5, 0.0);
+    var sum = vec3<f32>(0.0);
+    var total = 0.0;
+    for (var i = 0; i < 32; i++) {
+        let f = f32(i) + 0.5;
+        let r = sqrt(f / 32.0) * 2.5 * sigma;
+        let a = f * 2.39996323;
+        let t = q + r * vec2<f32>(cos(a), sin(a));
+        let dt = shape(t);
+        let w = exp(-0.5 * r * r / (sigma * sigma)) * step(dt, 0.0);
+        sum += backdrop(to_uv(t + radial_bend(t, dt)), lod) * w;
+        total += w;
+    }
+    if (total > 1e-4) {
+        return sum / total;
+    }
+    return backdrop(to_uv(q + radial_bend(q, dq)), lod);
+}
+
+// erf, to 2.5e-5 (Abramowitz and Stegun 7.1.26).
+fn erf(x: f32) -> f32 {
+    let t = 1.0 / (1.0 + 0.3275911 * abs(x));
+    let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x);
+    return select(-y, y, x >= 0.0);
+}
+
+// A CSS drop shadow (offset down, blur, opacity) at p: the body, moved down
+// and blurred by a gaussian of half the blur, as a browser draws it.
+fn drop_shadow(p: vec2<f32>, d: vec4<f32>) -> f32 {
+    if (d.z <= 0.0) {
+        return 0.0;
+    }
+    let sigma = max(d.y * 0.5, 1e-3);
+    let at = shape(p - vec2<f32>(0.0, d.x));
+    return d.z * 0.5 * (1.0 - erf(at / (sigma * 1.41421356)));
 }
 
 // The sharp bend: the backdrop at p pushed by bend, its colours split slightly.
@@ -198,8 +261,16 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
         min(px.x - g.canvas.x, px.y - g.canvas.y),
         min(g.canvas.x + g.canvas.z - px.x, g.canvas.y + g.canvas.w - px.y),
     );
-    let sh = clamp((near + far) * g.shadow.x * v_fade * outside, 0.0, 0.85) * smoothstep(0.0, 14.0, edge_room);
-    let outside_col = vec4<f32>(0.0, 0.0, 0.0, 1.0 - dim(1.0 - sh));
+    let room_fade = smoothstep(0.0, 14.0, edge_room);
+    let sh = clamp((near + far) * g.shadow.x * v_fade * outside, 0.0, 0.85) * room_fade;
+    // CSS drop shadows lie under the glass and over each other.
+    let css = 1.0
+        - (1.0 - drop_shadow(local, g.drop1))
+        * (1.0 - drop_shadow(local, g.drop2))
+        * (1.0 - drop_shadow(local, g.drop3));
+    let veil = clamp(g.radial.w, 0.0, 1.0);
+    let outside_col = vec4<f32>(0.0, 0.0, 0.0, 1.0 - (1.0 - veil) * dim(1.0 - sh) * (1.0 - css * room_fade));
+    let opacity = clamp(g.radial.z, 0.0, 1.0);
 
     // Glow of a press: its strength here.
     var glow_at = 0.0;
@@ -210,7 +281,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
     let mask = 1.0 - smoothstep(-aa, aa, dist);
     if (mask <= 0.0) {
-        return finish(outside_col);
+        return finish(outside_col * opacity);
     }
 
     let frost_cover = g.blur.w;
@@ -235,7 +306,27 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     ) + vec2<f32>(1e-6));
 
     var glass: vec3<f32>;
-    if (textured) {
+    if (textured && (g.radial.x > 0.0 || g.radial.y > 0.0)) {
+        // Radial bend, then frost: the card's rim.
+        let ratio = radial_ratio(dist);
+        let sharp_lod = max(blur_shift, 0.0);
+        let bend = radial_bend(local, dist);
+        let split = g.optics.w * 0.35;
+        if (frost_blur > 0.0 && dist < 1.0) {
+            let frost = frosted_radial(local, dist, frost_blur * mix(1.0, g.frost.z, pow(ratio, 1.3)));
+            if (g.frost.y < 1.0) {
+                glass = mix(bent(local, bend, split, sharp_lod), frost, g.frost.y);
+            } else {
+                glass = frost;
+            }
+        } else {
+            glass = bent(local, bend, split, sharp_lod);
+        }
+        let vivid = g.frost.w;
+        if (vivid != 1.0) {
+            glass = max(mix(vec3<f32>(luma(glass)), glass, vivid), vec3<f32>(0.0));
+        }
+    } else if (textured) {
         // Refraction: magnify the middle, bend inwards at the rim, split colours slightly.
         // A lens with square corners (band > 0) bends deeper than its corner radius: the
         // bend then follows a shape whose corners are at least that round.
@@ -337,5 +428,5 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     }
 
     let col = mix(outside_col, vec4<f32>(clamp(glass, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0), mask);
-    return finish(col);
+    return finish(col * opacity);
 }

@@ -1,4 +1,7 @@
-//! Every glass over a busy page: `cargo run --example gallery [light]`.
+//! Every glass over a busy page: `cargo run --example gallery [light] [dialog] [toast]`.
+//!
+//! The ⋯ pill opens a menu; a right click on the page opens another; "Delete"
+//! asks in a dialog; "Toast" says something at the bottom.
 
 use cosmic::app::{Core, Settings, Task};
 use cosmic::iced::widget::{column, row, stack};
@@ -6,18 +9,41 @@ use cosmic::iced::{Alignment, Background, Length, Size};
 use cosmic::widget::{self, container};
 use cosmic::{Application, Element, executor};
 use cosmic_glass::Tokens;
+use cosmic_glass::dialog::{self, destructive, quiet};
 use cosmic_glass::glass::{Look, glass};
+use cosmic_glass::menu::{self, Item};
+use cosmic_glass::toast::{Toast, ToastId, Toasts, toaster};
+
+#[derive(Debug, Clone)]
+enum Message {
+    Ask,
+    Answer(bool),
+    Toast,
+    Undo(ToastId),
+    CloseToast(ToastId),
+    Pick(&'static str),
+    Grid(bool),
+}
 
 struct Gallery {
     core: Core,
     tokens: Tokens,
     dark: bool,
+    asking: bool,
+    grid: bool,
+    toasts: Toasts<Message>,
+}
+
+struct Flags {
+    dark: bool,
+    dialog: bool,
+    toast: bool,
 }
 
 impl Application for Gallery {
     type Executor = executor::Default;
-    type Flags = bool;
-    type Message = ();
+    type Flags = Flags;
+    type Message = Message;
 
     const APP_ID: &'static str = "io.github.ondraplocica.CosmicGlassGallery";
 
@@ -29,16 +55,28 @@ impl Application for Gallery {
         &mut self.core
     }
 
-    fn init(core: Core, dark: bool) -> (Self, Task<()>) {
+    fn init(core: Core, flags: Flags) -> (Self, Task<Message>) {
         let tokens = Tokens::default();
-        let theme = cosmic_glass::theme::cosmic_theme(&tokens, dark);
-        let gallery = Self { core, tokens, dark };
-        (gallery, cosmic::command::set_theme(theme))
+        let theme = cosmic_glass::theme::cosmic_theme(&tokens, flags.dark);
+        let mut gallery = Self {
+            core,
+            tokens,
+            dark: flags.dark,
+            asking: flags.dialog,
+            grid: false,
+            toasts: Toasts::new(Message::CloseToast),
+        };
+        let mut tasks = vec![cosmic::command::set_theme(theme)];
+        if flags.toast {
+            tasks.push(gallery.say());
+        }
+        (gallery, Task::batch(tasks))
     }
 
-    fn view(&self) -> Element<'_, ()> {
+    fn view(&self) -> Element<'_, Message> {
+        let kit = self.tokens.kit(self.dark);
         let palette = self.tokens.palette(self.dark);
-        let stripe = |r: u8, g: u8, b: u8, label: &'static str| -> Element<'_, ()> {
+        let stripe = |r: u8, g: u8, b: u8, label: &'static str| -> Element<'_, Message> {
             container(widget::text::title1(label))
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -57,17 +95,57 @@ impl Application for Gallery {
             stripe(0x2e, 0xc4, 0x8a, "with a frost, a tint and a rim light"),
             stripe(0x8e, 0x4d, 0xff, "cosmic-glass gallery"),
         ];
+        let page = menu::context_menu(
+            &kit,
+            page,
+            vec![
+                Item::action("Open", Message::Pick("open")).icon("document-open-symbolic"),
+                Item::action("Open in new tab", Message::Pick("tab")).shortcut("Ctrl+T"),
+                Item::Divider,
+                Item::folder(
+                    "Sort by",
+                    vec![
+                        Item::action("Name", Message::Pick("name")).checked(true),
+                        Item::action("Date", Message::Pick("date")).checked(false),
+                        Item::action("Size", Message::Pick("size")).checked(false),
+                    ],
+                ),
+                Item::action("Copy", Message::Pick("copy")).shortcut("Ctrl+C"),
+                Item::action("Paste", Message::Pick("paste")).shortcut("Ctrl+V").enabled(false),
+                Item::Divider,
+                Item::action("Move to trash", Message::Pick("trash")).destructive(true),
+            ],
+        );
 
-        let pill = |label: &'static str| {
-            glass(
-                container(widget::text::body(label))
-                    .padding([0, 24])
-                    .height(48)
-                    .align_y(Alignment::Center),
-                Look::clear(palette),
-            )
+        let pill = |label: &'static str, on: Option<Message>| {
+            let face = container(widget::text::body(label))
+                .padding([0, 24])
+                .height(48)
+                .align_y(Alignment::Center);
+            let face: Element<'_, Message> = match on {
+                Some(message) => widget::mouse_area(face).on_press(message).into(),
+                None => face.into(),
+            };
+            glass(face, Look::clear(palette))
         };
-        let buttons = row![pill("Back"), pill("Forward"), pill("Share")].spacing(8);
+        let more = menu::menu_button(
+            &kit,
+            pill("⋯", None),
+            vec![
+                Item::action("New window", Message::Pick("window")).shortcut("Ctrl+N"),
+                Item::action("Show hidden files", Message::Grid(!self.grid)).checked(self.grid),
+                Item::Divider,
+                Item::action("Settings", Message::Pick("settings")).icon("preferences-system-symbolic"),
+                Item::action("About", Message::Pick("about")),
+            ],
+        )
+        .align_end(true);
+        let buttons = row![
+            pill("Delete", Some(Message::Ask)),
+            pill("Toast", Some(Message::Toast)),
+            more
+        ]
+        .spacing(8);
         let search = glass(
             container(widget::text::body("Search"))
                 .padding([0, 20])
@@ -101,16 +179,57 @@ impl Application for Gallery {
             .align_x(Alignment::Center)
             .align_y(Alignment::Center);
 
-        stack![page, over].into()
+        toaster(&kit, &self.toasts, stack![page, over])
     }
 
-    fn update(&mut self, _message: ()) -> Task<()> {
+    fn dialog(&self) -> Option<Element<'_, Message>> {
+        if !self.asking {
+            return None;
+        }
+        let kit = self.tokens.kit(self.dark);
+        Some(
+            dialog::dialog(&kit)
+                .title("Delete “Holiday photos”?")
+                .body("The folder and the 214 items in it will be gone for good. This can’t be undone.")
+                .primary_action(destructive(&kit, "Delete").on_press(Message::Answer(true)))
+                .secondary_action(quiet(&kit, "Cancel").on_press(Message::Answer(false)))
+                .into(),
+        )
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Ask => self.asking = true,
+            Message::Answer(delete) => {
+                self.asking = false;
+                if delete {
+                    return self.say();
+                }
+            }
+            Message::Toast => return self.say(),
+            Message::Undo(id) | Message::CloseToast(id) => self.toasts.remove(id),
+            Message::Pick(what) => println!("picked {what}"),
+            Message::Grid(on) => self.grid = on,
+        }
         Task::none()
     }
 }
 
+impl Gallery {
+    fn say(&mut self) -> Task<Message> {
+        self.toasts.push(Toast::new("Moved “Holiday photos” to the trash").action("Undo".into(), Message::Undo))
+            .map(cosmic::Action::App)
+    }
+}
+
 fn main() -> cosmic::iced::Result {
-    let dark = std::env::args().nth(1).as_deref() != Some("light");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |word: &str| args.iter().any(|arg| arg == word);
+    let flags = Flags {
+        dark: !has("light"),
+        dialog: has("dialog"),
+        toast: has("toast"),
+    };
     let settings = Settings::default().size(Size::new(900.0, 640.0));
-    cosmic::app::run::<Gallery>(settings, dark)
+    cosmic::app::run::<Gallery>(settings, flags)
 }

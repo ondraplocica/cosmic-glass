@@ -21,6 +21,15 @@ pub enum Material {
     Tinted(Color),
 }
 
+/// A CSS drop shadow under the glass: how far down (px), how blurred (px, as
+/// CSS `box-shadow` has it) and how dark (black at this opacity).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drop {
+    pub y: f32,
+    pub blur: f32,
+    pub alpha: f32,
+}
+
 /// A flat line on the glass's edge: colour, opacity (0-1) and width (px).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Line {
@@ -52,6 +61,9 @@ pub struct Look {
     pub bend_depth: f32,
     /// How sharply the bend falls off from the rim inwards (an exponent).
     pub bend_curve: f32,
+    /// Bend the rim towards the centre by this share of the window (the kit's
+    /// `bendMode: 'radial'`, 0.065 on a card), instead of along the rim (0).
+    pub radial: f32,
     pub dispersion: f32,
     pub magnify: f32,
     /// Light on the glass, all of it.
@@ -68,6 +80,8 @@ pub struct Look {
     pub shadow_offset: f32,
     /// The shadow begins right at the edge (a card's, a search field's).
     pub shadow_flush: bool,
+    /// Drop shadows as CSS draws them, for the kit's surfaces (cards, panes, toasts).
+    pub drops: [Option<Drop>; 3],
     pub border: Option<Line>,
     pub outline: Option<Line>,
     /// Swell on hover and grow when pressed.
@@ -93,6 +107,7 @@ impl Look {
             refraction: 1.0,
             bend_depth: 1.0,
             bend_curve: 1.6,
+            radial: 0.0,
             dispersion: 0.12,
             magnify: 0.0,
             light: 1.0,
@@ -107,6 +122,7 @@ impl Look {
             shadow_softness: 1.0,
             shadow_offset: 1.0,
             shadow_flush: false,
+            drops: [None; 3],
             border: None,
             outline: None,
             swell: true,
@@ -147,6 +163,155 @@ impl Look {
         }
     }
 
+    /// The glass of every surface that opens over the page (the kit's Dialog
+    /// pane, Toast and Menu): bent towards the centre at the rim, frosted 10.25 px,
+    /// 1.5 times as saturated, under a 60% tint, with a 0.3 px line, no light of
+    /// its own and a CSS shadow (none here: each surface brings its own).
+    pub fn pane(palette: &Palette) -> Self {
+        let dark = is_dark(palette);
+        Self {
+            tint: 0.6,
+            tint_color: if dark { Color::rgb(0, 0, 0) } else { Color::rgb(255, 255, 255) },
+            blur: 10.25,
+            frost_mix: 0.89,
+            frost_edge: 1.15,
+            saturation: 1.5,
+            radial: 0.065,
+            bend_depth: 0.7,
+            bend_curve: 12.0,
+            dispersion: 0.0,
+            magnify: 0.0,
+            light: 0.0,
+            shadow: 0.0,
+            swell: false,
+            border: Some(if dark {
+                Line {
+                    color: Color::rgb(255, 255, 255),
+                    alpha: 0.79,
+                    width: 0.3,
+                }
+            } else {
+                Line {
+                    color: Color::rgb(0, 0, 0),
+                    alpha: 0.08,
+                    width: 0.3,
+                }
+            }),
+            ..Self::clear(palette)
+        }
+    }
+
+    /// The kit's Card: frosted 3 px under an 85% white tint (62% of #282828 on a
+    /// dark page, with a white line at 45% and a faint black outline), bent
+    /// towards the centre, no light, and its CSS shadow.
+    pub fn card(palette: &Palette) -> Self {
+        let dark = is_dark(palette);
+        Self {
+            tint: if dark { 0.62 } else { 0.85 },
+            tint_color: if dark { Color::rgb(0x28, 0x28, 0x28) } else { Color::rgb(255, 255, 255) },
+            blur: 3.0,
+            frost_mix: 1.0,
+            frost_edge: 1.0,
+            saturation: 1.5,
+            radial: 0.065,
+            bend_depth: 0.7,
+            bend_curve: 12.0,
+            dispersion: 0.0,
+            magnify: 0.0,
+            light: 0.0,
+            shadow: 0.0,
+            swell: false,
+            border: dark.then_some(Line {
+                color: Color::rgb(255, 255, 255),
+                alpha: 0.45,
+                width: 0.95,
+            }),
+            outline: dark.then_some(Line {
+                color: Color::rgb(0, 0, 0),
+                alpha: 0.17,
+                width: 0.1,
+            }),
+            drops: CARD_DROPS,
+            ..Self::clear(palette)
+        }
+    }
+
+    /// Glass on its way from `a` (t = 0) to `b` (t = 1): a clear control's
+    /// glass giving way to a surface's, as a menu grows out of its button.
+    /// Both are clear glass; `b` decides what is not a number.
+    pub fn mix(a: &Look, b: &Look, t: f32) -> Look {
+        let t = t.clamp(0.0, 1.0);
+        let f = |x: f32, y: f32| x + (y - x) * t;
+        let c = |x: Color, y: Color| {
+            let g = |p: u8, q: u8| (f(f32::from(p), f32::from(q))).round().clamp(0.0, 255.0) as u8;
+            Color::rgba(g(x.r, y.r), g(x.g, y.g), g(x.b, y.b), g(x.a, y.a))
+        };
+        let line = |x: Option<Line>, y: Option<Line>| match (x, y) {
+            (None, None) => None,
+            (x, y) => {
+                let x = x.unwrap_or(Line { alpha: 0.0, ..y.unwrap() });
+                let y = y.unwrap_or(Line { alpha: 0.0, ..x });
+                Some(Line {
+                    color: c(x.color, y.color),
+                    alpha: f(x.alpha, y.alpha),
+                    width: f(x.width, y.width),
+                })
+            }
+        };
+        let drop = |x: Option<Drop>, y: Option<Drop>| match (x, y) {
+            (None, None) => None,
+            (x, y) => {
+                let x = x.unwrap_or(Drop { alpha: 0.0, ..y.unwrap() });
+                let y = y.unwrap_or(Drop { alpha: 0.0, ..x });
+                Some(Drop {
+                    y: f(x.y, y.y),
+                    blur: f(x.blur, y.blur),
+                    alpha: f(x.alpha, y.alpha),
+                })
+            }
+        };
+        Look {
+            material: b.material,
+            surface: b.surface,
+            tint: f(a.tint, b.tint),
+            tint_color: c(a.tint_color, b.tint_color),
+            blur: f(a.blur, b.blur),
+            frost_mix: f(a.frost_mix, b.frost_mix),
+            frost_edge: f(a.frost_edge, b.frost_edge),
+            saturation: f(a.saturation, b.saturation),
+            clear_blur: f(a.clear_blur, b.clear_blur),
+            clear_blur_edge: f(a.clear_blur_edge, b.clear_blur_edge),
+            refraction: f(a.refraction, b.refraction),
+            bend_depth: f(a.bend_depth, b.bend_depth),
+            bend_curve: f(a.bend_curve, b.bend_curve),
+            radial: f(a.radial, b.radial),
+            dispersion: f(a.dispersion, b.dispersion),
+            magnify: f(a.magnify, b.magnify),
+            light: f(a.light, b.light),
+            rim: f(a.rim, b.rim),
+            rim_width: f(a.rim_width, b.rim_width),
+            bevel: f(a.bevel, b.bevel),
+            fresnel: f(a.fresnel, b.fresnel),
+            inner: f(a.inner, b.inner),
+            reflection: f(a.reflection, b.reflection),
+            caustic: f(a.caustic, b.caustic),
+            shadow: f(a.shadow, b.shadow),
+            shadow_softness: f(a.shadow_softness, b.shadow_softness),
+            shadow_offset: f(a.shadow_offset, b.shadow_offset),
+            shadow_flush: b.shadow_flush,
+            drops: [0, 1, 2].map(|i| drop(a.drops[i], b.drops[i])),
+            border: line(a.border, b.border),
+            outline: line(a.outline, b.outline),
+            swell: b.swell,
+            rest_height: b.rest_height,
+        }
+    }
+
+    pub fn drops(mut self, drops: [Option<Drop>; 3]) -> Self {
+        self.drops = drops;
+        self
+    }
+
     pub fn swell(mut self, swell: bool) -> Self {
         self.swell = swell;
         self
@@ -185,14 +350,21 @@ impl Look {
         } else {
             0.0
         };
-        let x = 8f32.max((swell_room + 2.0).ceil()).max(beside);
-        let above = 10f32.max((swell_room + 2.0).ceil()).max((beside / 3.0).ceil());
-        let below = if cast {
+        let mut x = 8f32.max((swell_room + 2.0).ceil()).max(beside);
+        let mut above = 10f32.max((swell_room + 2.0).ceil()).max((beside / 3.0).ceil());
+        let mut below = if cast {
             (sh * below_share.max(0.8) + 4.0).round()
         } else {
             above
         }
         .max(above);
+        // A CSS shadow reaches three deviations (one and a half blurs) past its box.
+        for drop in self.drops.iter().flatten() {
+            let reach = (drop.blur * 1.5).ceil() + 2.0;
+            x = x.max(reach);
+            above = above.max(reach - drop.y);
+            below = below.max(reach + drop.y);
+        }
         (x, above, below)
     }
 }
@@ -213,10 +385,53 @@ pub struct Frame {
     pub press: f32,
     /// Light of a press: centre from the body's centre, and how white (0-1).
     pub pointer: Option<([f32; 2], f32)>,
+    /// How much of the glass shows, shadow and all (0-1).
+    pub opacity: f32,
+    /// Black at this opacity over the rest of the canvas (a dialog's dim).
+    pub dim: f32,
 }
 
-/// Floats in the shader's uniform block: 22 vec4s, see `Glass` in glass.wgsl.
-pub const UNIFORM_FLOATS: usize = 88;
+impl Frame {
+    /// Glass at rest in `bounds`: no press, no light, shown whole.
+    pub fn still(look: &Look, bounds: [f32; 4], corners: Option<[f32; 4]>) -> Self {
+        let [x, y, w, h] = bounds;
+        let (beside, above, below) = look.room(w, h);
+        Self {
+            center: [x + w / 2.0, y + h / 2.0],
+            half: [w / 2.0, h / 2.0],
+            rest_height: h,
+            corners,
+            canvas: [x - beside, y - above, w + 2.0 * beside, h + above + below],
+            press: 0.0,
+            pointer: None,
+            opacity: 1.0,
+            dim: 0.0,
+        }
+    }
+}
+
+/// Floats in the shader's uniform block: 26 vec4s, see `Glass` in glass.wgsl.
+pub const UNIFORM_FLOATS: usize = 104;
+
+/// The kit's Card's shadow: `0 16.5px 36px rgba(0,0,0,.08), 0 26.4px 55.9px rgba(0,0,0,.08)`.
+pub const CARD_DROPS: [Option<Drop>; 3] = [
+    Some(Drop {
+        y: 16.5,
+        blur: 36.0,
+        alpha: 0.08,
+    }),
+    Some(Drop {
+        y: 26.4,
+        blur: 55.9,
+        alpha: 0.08,
+    }),
+    None,
+];
+
+/// Whether glass on this palette is dark glass: the page is darker than mid-grey.
+pub fn is_dark(palette: &Palette) -> bool {
+    luma(rgb(palette.surface)) < 0.5
+}
 
 /// Where the backdrop texture lies in the frame (physical px).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -246,8 +461,16 @@ fn luma(c: [f32; 3]) -> f32 {
 }
 
 impl Look {
-    /// The shader's values for `frame` at `scale` (device px per logical px).
-    pub fn uniforms(&self, frame: &Frame, scale: f32, backdrop: &Backdrop, srgb_target: bool) -> [f32; UNIFORM_FLOATS] {
+    /// The shader's values for `frame` at `scale` (device px per logical px), in a
+    /// window of `window` logical px.
+    pub fn uniforms(
+        &self,
+        frame: &Frame,
+        scale: f32,
+        backdrop: &Backdrop,
+        srgb_target: bool,
+        window: [f32; 2],
+    ) -> [f32; UNIFORM_FLOATS] {
         let sh = self.rest_height.unwrap_or(frame.rest_height).max(1.0);
         let unit = sh / DESIGN_HEIGHT;
         let pc = frame.press.clamp(0.0, 1.0);
@@ -313,6 +536,13 @@ impl Look {
                 .clamp(0.0, 1.0);
             [at[0] / unit, at[1] / unit, span / unit, white]
         });
+
+        let radial = if clear { self.radial.max(0.0) } else { 0.0 };
+        let drop = |d: Option<Drop>| {
+            d.filter(|d| d.alpha > 0.0)
+                .map_or([0.0; 4], |d| [d.y / unit, d.blur.max(0.0) / unit, d.alpha.clamp(0.0, 1.0), 0.0])
+        };
+        let [d1, d2, d3] = self.drops.map(drop);
 
         let device_unit = unit * scale;
         [
@@ -422,6 +652,24 @@ impl Look {
             pointer[1],
             pointer[2],
             pointer[3],
+            // radial, opacity
+            radial * window[0] / unit,
+            radial * window[1] / unit,
+            frame.opacity.clamp(0.0, 1.0),
+            frame.dim.clamp(0.0, 1.0),
+            // drops
+            d1[0],
+            d1[1],
+            d1[2],
+            d1[3],
+            d2[0],
+            d2[1],
+            d2[2],
+            d2[3],
+            d3[0],
+            d3[1],
+            d3[2],
+            d3[3],
         ]
     }
 }
@@ -440,8 +688,12 @@ mod tests {
             canvas: [0.0, 0.0, 200.0, 100.0],
             press: 0.0,
             pointer: None,
+            opacity: 1.0,
+            dim: 0.0,
         }
     }
+
+    const WINDOW: [f32; 2] = [1000.0, 800.0];
 
     const BACKDROP: Backdrop = Backdrop {
         origin: [0.0, 0.0],
@@ -454,7 +706,7 @@ mod tests {
     fn a_48px_button_at_rest_has_the_kits_values() {
         let tokens = Tokens::default();
         let look = Look::clear(tokens.palette(true));
-        let u = look.uniforms(&frame(96.0, 48.0), 1.0, &BACKDROP, false);
+        let u = look.uniforms(&frame(96.0, 48.0), 1.0, &BACKDROP, false, WINDOW);
         // 0.4 px per design unit; the pill's radius is its half height.
         assert!((u[24] - 0.4).abs() < 1e-6);
         assert!((u[3] - 60.0).abs() < 1e-4);
@@ -472,10 +724,65 @@ mod tests {
     fn tinted_glass_does_not_bend() {
         let tokens = Tokens::default();
         let look = Look::tinted(tokens.palette(false), Color::rgb(0x32, 0x91, 0xff));
-        let u = look.uniforms(&frame(96.0, 48.0), 2.0, &BACKDROP, false);
+        let u = look.uniforms(&frame(96.0, 48.0), 2.0, &BACKDROP, false, WINDOW);
         assert_eq!(u[42], 0.0);
         assert_eq!(u[29], 0.0);
         assert_eq!(u[35], 0.0);
+    }
+
+    #[test]
+    fn edge_glass_has_no_radial_bend_and_shows_whole() {
+        let tokens = Tokens::default();
+        let u = Look::clear(tokens.palette(true)).uniforms(&frame(96.0, 48.0), 1.0, &BACKDROP, false, WINDOW);
+        assert_eq!(&u[88..91], &[0.0, 0.0, 1.0]);
+        assert_eq!(&u[92..104], &[0.0; 12]);
+    }
+
+    #[test]
+    fn a_pane_bends_towards_its_centre_by_a_share_of_the_window() {
+        let tokens = Tokens::default();
+        let look = Look::pane(tokens.palette(true));
+        // A 120 px pane: one px per design unit, so 6.5% of the window in px.
+        let u = look.uniforms(&frame(400.0, 120.0), 1.0, &BACKDROP, false, WINDOW);
+        assert!((u[88] - 65.0).abs() < 1e-3);
+        assert!((u[89] - 52.0).abs() < 1e-3);
+        // Frost 10.25, mix 0.89, rim 1.15, saturation 1.5; no light; a white 79% line on dark glass.
+        assert!((u[36] - 10.25).abs() < 1e-4);
+        assert_eq!(&u[37..40], &[0.89, 1.15, 1.5]);
+        assert!(u[44] < 1e-3);
+        assert!((u[71] - 0.79).abs() < 1e-6);
+        assert_eq!(&u[64..67], &[0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_light_card_casts_its_css_shadow() {
+        let tokens = Tokens::default();
+        let look = Look::card(tokens.palette(false));
+        let u = look.uniforms(&frame(240.0, 120.0), 1.0, &BACKDROP, false, WINDOW);
+        assert_eq!(&u[92..95], &[16.5, 36.0, 0.08]);
+        assert_eq!(&u[96..99], &[26.4, 55.9, 0.08]);
+        // White tint at 85%, no line on light glass.
+        assert!((u[35] - 0.85).abs() < 1e-6);
+        assert_eq!(&u[64..67], &[1.0, 1.0, 1.0]);
+        assert_eq!(u[71], 0.0);
+        // Room for it below: 26.4 + 1.5 × 55.9.
+        let (_, above, below) = look.room(240.0, 120.0);
+        assert!(below >= 26.4 + 1.5 * 55.9, "{below}");
+        assert!(above >= 1.5 * 55.9 - 26.4, "{above}");
+    }
+
+    #[test]
+    fn mixing_glass_runs_from_one_look_to_the_other() {
+        let tokens = Tokens::default();
+        let palette = tokens.palette(false);
+        let (a, b) = (Look::clear(palette), Look::pane(palette));
+        assert_eq!(Look::mix(&a, &b, 0.0).tint, a.tint);
+        assert_eq!(Look::mix(&a, &b, 1.0), b);
+        let half = Look::mix(&a, &b, 0.5);
+        assert!((half.blur - 10.25 / 2.0).abs() < 1e-5);
+        assert!((half.radial - 0.0325).abs() < 1e-6);
+        // The pane's line comes in from nothing.
+        assert!((half.border.unwrap().alpha - 0.04).abs() < 1e-6);
     }
 
     #[test]

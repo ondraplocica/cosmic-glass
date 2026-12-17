@@ -15,6 +15,9 @@ notify-debouncer-full = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_path_to_error = "0.1"
+# Toasts: their ids, and the timer that closes them.
+slotmap = "1"
+tokio = { version = "1", features = ["time"] }
 
 # Only to draw the glass primitive through cosmic's renderer.
 iced_wgpu = { git = "https://github.com/pop-os/libcosmic.git", optional = true }
@@ -30,6 +33,7 @@ default-features = false
 features = ["tokio", "winit"]
 
 [dev-dependencies]
+naga = { version = "28", features = ["wgsl-in"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 

@@ -14,6 +14,17 @@ pub struct Tuning {
     pub zeta: f32,
 }
 
+impl Tuning {
+    /// A spring given as the kit gives some: its period in seconds and its
+    /// bounce (0: none), as SwiftUI's springs are.
+    pub fn period(period: f32, bounce: f32) -> Self {
+        Self {
+            omega: std::f32::consts::TAU / period.max(0.05),
+            zeta: 1.0 - bounce.clamp(0.0, 0.95),
+        }
+    }
+}
+
 /// Every spring the glass uses. Hover width and height bounce out of phase: the
 /// glass wobbles like a drop.
 pub mod springs {
@@ -26,6 +37,95 @@ pub mod springs {
     pub const SLIDE: Tuning = Tuning { omega: 14.0, zeta: 0.75 };
     /// A dragged lens following the finger.
     pub const DRAG: Tuning = Tuning { omega: 40.0, zeta: 0.999 };
+    /// Dialog's pane rising and a toast arriving: mass 1, stiffness 256, damping 19.2.
+    pub const RISE: Tuning = Tuning { omega: 16.0, zeta: 0.6 };
+}
+
+/// A dialog: the page dims to this, and the pane rises from this share of its
+/// size while it fades in (`glass-dialog.tsx`).
+pub mod dialog {
+    pub const DIM: f32 = 0.3;
+    pub const FROM: f32 = 0.92;
+    /// Seconds the pane and the dim take to fade in (CSS `ease-out`).
+    pub const FADE: f32 = 0.2;
+}
+
+/// A toast grows from this share of its size while it fades in (ARRIVE in
+/// `glass-toast.tsx`, without the page leaning in first).
+pub mod toast {
+    pub const FROM: f32 = 0.8;
+    pub const FADE: f32 = 0.2;
+}
+
+/// A menu that its button's glass grows into (MENU in engine.ts). Periods are
+/// seconds; `Tuning::period` makes them springs.
+pub mod menu {
+    pub const OPEN: f32 = 0.94;
+    pub const OPEN_BOUNCE: f32 = 0.18;
+    pub const CLOSE: f32 = 0.56;
+    pub const CLOSE_BOUNCE: f32 = 0.1;
+    /// Along the way to the menu: the edge that leads and the size.
+    pub const REACH: f32 = 0.43;
+    pub const REACH_BOUNCE: f32 = 0.47;
+    pub const SIZE: f32 = 0.33;
+    pub const SIZE_BOUNCE: f32 = 0.0;
+    /// Across it.
+    pub const REACH_ACROSS: f32 = 0.54;
+    pub const REACH_ACROSS_BOUNCE: f32 = 0.28;
+    pub const SIZE_ACROSS: f32 = 0.58;
+    pub const SIZE_ACROSS_BOUNCE: f32 = 0.2;
+    /// On the way the corners stay at least this round (× the shorter side),
+    /// until this share of the way, easing to the menu's own by the next.
+    pub const ROUND: f32 = 0.5;
+    pub const ROUND_FROM: f32 = 0.55;
+    pub const ROUND_UNTIL: f32 = 0.85;
+    /// The content shows between these two points of the way.
+    pub const CONTENT_FROM: f32 = 0.3;
+    pub const CONTENT_TO: f32 = 0.7;
+    /// The button's clear glass gives way to the menu's between these.
+    pub const FROST_FROM: f32 = 0.0;
+    pub const FROST_TO: f32 = 0.3;
+    /// Closing, the content is gone this many seconds after the close begins.
+    pub const CLOSE_FADE: f32 = 0.12;
+    /// A submenu fades and grows from this share of its size over this long.
+    pub const SUB_FROM: f32 = 0.97;
+    pub const SUB_FADE: f32 = 0.15;
+}
+
+/// CSS `cubic-bezier(x1, y1, x2, y2)` at `t` (0-1).
+pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let curve = |a: f32, b: f32, s: f32| {
+        let u = 1.0 - s;
+        3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
+    };
+    // Find s with x(s) = t by bisection: x is monotonic for 0 <= x1, x2 <= 1.
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if curve(x1, x2, mid) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    curve(y1, y2, (lo + hi) / 2.0)
+}
+
+/// CSS `ease-out`.
+pub fn ease_out(t: f32) -> f32 {
+    cubic_bezier(0.0, 0.0, 0.58, 1.0, t)
+}
+
+/// The kit's `smooth`: smoothstep from `a` to `b`.
+pub fn smooth(a: f32, b: f32, v: f32) -> f32 {
+    let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The light a press lets into the glass (LIGHT in engine.ts).
@@ -87,6 +187,22 @@ impl Spring {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_period_and_bounce_make_a_spring() {
+        let t = Tuning::period(menu::OPEN, menu::OPEN_BOUNCE);
+        assert!((t.omega - std::f32::consts::TAU / 0.94).abs() < 1e-4);
+        assert!((t.zeta - 0.82).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ease_out_starts_fast_and_lands_softly() {
+        assert_eq!(ease_out(0.0), 0.0);
+        assert!((ease_out(1.0) - 1.0).abs() < 1e-5);
+        assert!(ease_out(0.5) > 0.6);
+        // CSS ease (0.25, 0.1, 0.25, 1) at x = 0.5 is about 0.8024.
+        assert!((cubic_bezier(0.25, 0.1, 0.25, 1.0, 0.5) - 0.8024).abs() < 2e-3);
+    }
 
     fn run(tuning: Tuning) -> (Spring, f32) {
         let mut s = Spring::at(0.0);
