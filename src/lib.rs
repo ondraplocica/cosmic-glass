@@ -1,6 +1,7 @@
 //! A liquid glass design system for libcosmic apps, ported from the liquid glass kit
 //! (<https://github.com/bilalgursen/liquid-glass>, MIT).
 
+pub mod appearance;
 pub mod color;
 pub mod reload;
 pub mod tokens;
