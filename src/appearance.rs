@@ -49,10 +49,12 @@ pub fn color_scheme() -> Subscription<ColorScheme> {
                     return;
                 }
             };
+            // Subscribe before reading, so that a change made meanwhile isn't missed.
+            let changes = settings.receive_color_scheme_changed().await;
             if output.send(from_portal(settings.color_scheme().await)).await.is_err() {
                 return;
             }
-            let mut changes = match settings.receive_color_scheme_changed().await {
+            let mut changes = match changes {
                 Ok(changes) => changes,
                 Err(err) => {
                     log::warn!("watching the desktop's colour scheme: {err}");

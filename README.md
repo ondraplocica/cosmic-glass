@@ -27,9 +27,13 @@ cargo run --example print-tokens > ~/.config/glass/tokens.json
 ```
 
 The file holds colours for `light` and `dark` (`#rgb`, `#rrggbb` or `#rrggbbaa`), corner
-radii (`radius`), spacing (`space`), row heights (`row`), the interface font (`font.family`,
-`null` to keep the app's own) and motion (`motion.tempo`: `"default"` or `"quick"`,
+radii (`radius`), spacing (`space`), row heights (`row`), the interface font (`font.family`)
+and motion (`motion.tempo`: `"default"` or `"quick"`,
 `motion.reduce`). The glass's own optics are not tokens: they stay as the kit tunes them.
+
+`font.family` is not fully applied yet: libcosmic picks most of an app's text font once, at
+start-up, so a family set here only reaches text drawn in libcosmic's named fonts. Leave it
+`null` for now.
 
 The colours named as in the kit's `tokens.ts` are `surface`, `track`, `accent`, `accentDeep`,
 `frostCenter`, `frostEdge`, `text`, `textMuted` and `well`. The others are colours the kit's

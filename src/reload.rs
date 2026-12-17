@@ -9,7 +9,9 @@ use std::time::Duration;
 use cosmic::iced::futures::channel::mpsc;
 use cosmic::iced::futures::{SinkExt, Stream, StreamExt};
 use cosmic::iced::{Subscription, stream};
-use notify_debouncer_full::notify::RecursiveMode;
+use std::ffi::OsStr;
+
+use notify_debouncer_full::notify::{Event, RecursiveMode};
 use notify_debouncer_full::{DebounceEventResult, new_debouncer};
 
 use crate::tokens::{Tokens, TokensError, parse};
@@ -69,58 +71,26 @@ impl Reloader {
     }
 }
 
+/// Whether `event` changed the file called `name`. Reads don't count: reading the file is
+/// itself an event, and counting it would reload the file forever.
+fn is_change(event: &Event, name: Option<&OsStr>) -> bool {
+    !event.kind.is_access() && event.paths.iter().any(|p| p.file_name() == name)
+}
+
 /// The tokens of `path` now, then again each time the file changes.
 ///
 /// Watches the file's directory rather than the file, so that editors which save by
 /// renaming a new file over the old one are seen, and creates the directory if it is missing.
+/// The watch starts before the first read, so a change made meanwhile isn't missed.
 pub fn watch_path(path: PathBuf) -> impl Stream<Item = Tokens> + Send + 'static {
     stream::channel(4, move |mut output: mpsc::Sender<Tokens>| async move {
-        let mut reloader = Reloader::new(path.clone());
+        let (events, mut changes) = mpsc::unbounded::<()>();
+        let debouncer = start_watching(&path, events);
+        let mut reloader = Reloader::new(path);
         if output.send(reloader.current().clone()).await.is_err() {
             return;
         }
-
-        let Some(dir) = path.parent().map(Path::to_path_buf) else {
-            log::warn!("{}: no parent directory to watch", path.display());
-            return;
-        };
-        let name = path.file_name().map(ToOwned::to_owned);
-        if let Err(err) = std::fs::create_dir_all(&dir) {
-            log::warn!("{}: {err}; tokens won't reload", dir.display());
-            return;
-        }
-
-        let (events, mut changes) = mpsc::unbounded::<()>();
-        let debouncer = new_debouncer(
-            Duration::from_millis(200),
-            None,
-            move |result: DebounceEventResult| match result {
-                Ok(batch) => {
-                    let touches_file = batch.iter().any(|event| {
-                        event.paths.iter().any(|p| p.file_name() == name.as_deref())
-                    });
-                    if touches_file {
-                        let _ = events.unbounded_send(());
-                    }
-                }
-                Err(errors) => {
-                    for err in errors {
-                        log::warn!("watching the token file: {err}");
-                    }
-                }
-            },
-        );
-        let mut debouncer = match debouncer {
-            Ok(debouncer) => debouncer,
-            Err(err) => {
-                log::warn!("watching the token file: {err}; tokens won't reload");
-                return;
-            }
-        };
-        if let Err(err) = debouncer.watch(&dir, RecursiveMode::NonRecursive) {
-            log::warn!("watching {}: {err}; tokens won't reload", dir.display());
-            return;
-        }
+        let Some(_debouncer) = debouncer else { return };
 
         while changes.next().await.is_some() {
             if let Some(tokens) = reloader.reload()
@@ -129,11 +99,84 @@ pub fn watch_path(path: PathBuf) -> impl Stream<Item = Tokens> + Send + 'static 
                 return;
             }
         }
-        drop(debouncer);
     })
+}
+
+/// Watches the directory of `path` and signals `events` on each change to the file. Logs one
+/// warning and returns `None` if it can't.
+fn start_watching(
+    path: &Path,
+    events: mpsc::UnboundedSender<()>,
+) -> Option<impl Send + 'static> {
+    let dir = path.parent()?.to_path_buf();
+    let name = path.file_name().map(ToOwned::to_owned);
+    if let Err(err) = std::fs::create_dir_all(&dir) {
+        log::warn!("{}: {err}; tokens won't reload", dir.display());
+        return None;
+    }
+    let debouncer = new_debouncer(
+        Duration::from_millis(200),
+        None,
+        move |result: DebounceEventResult| match result {
+            Ok(batch) => {
+                if batch.iter().any(|event| is_change(event, name.as_deref())) {
+                    let _ = events.unbounded_send(());
+                }
+            }
+            Err(errors) => {
+                for err in errors {
+                    log::warn!("watching the token file: {err}");
+                }
+            }
+        },
+    );
+    let mut debouncer = match debouncer {
+        Ok(debouncer) => debouncer,
+        Err(err) => {
+            log::warn!("watching the token file: {err}; tokens won't reload");
+            return None;
+        }
+    };
+    if let Err(err) = debouncer.watch(&dir, RecursiveMode::NonRecursive) {
+        log::warn!("watching {}: {err}; tokens won't reload", dir.display());
+        return None;
+    }
+    Some(debouncer)
 }
 
 /// The tokens of [`default_path`], for an app's `subscription`.
 pub fn watch() -> Subscription<Tokens> {
     Subscription::run(|| watch_path(default_path()))
+}
+
+#[cfg(test)]
+mod tests {
+    use notify_debouncer_full::notify::EventKind;
+    use notify_debouncer_full::notify::event::{AccessKind, AccessMode, DataChange, ModifyKind};
+
+    use super::*;
+
+    fn event(kind: EventKind, file: &str) -> Event {
+        Event::new(kind).add_path(PathBuf::from("/x/glass").join(file))
+    }
+
+    #[test]
+    fn reading_the_file_is_not_a_change() {
+        let open = event(EventKind::Access(AccessKind::Open(AccessMode::Any)), "tokens.json");
+        assert!(!is_change(&open, Some(OsStr::new("tokens.json"))));
+        let close = event(EventKind::Access(AccessKind::Close(AccessMode::Read)), "tokens.json");
+        assert!(!is_change(&close, Some(OsStr::new("tokens.json"))));
+    }
+
+    #[test]
+    fn writing_the_file_is_a_change() {
+        let write = event(EventKind::Modify(ModifyKind::Data(DataChange::Any)), "tokens.json");
+        assert!(is_change(&write, Some(OsStr::new("tokens.json"))));
+    }
+
+    #[test]
+    fn other_files_are_not_changes() {
+        let write = event(EventKind::Modify(ModifyKind::Data(DataChange::Any)), "other.json");
+        assert!(!is_change(&write, Some(OsStr::new("tokens.json"))));
+    }
 }
