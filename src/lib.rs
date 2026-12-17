@@ -3,6 +3,9 @@
 
 pub mod appearance;
 pub mod color;
+#[cfg(feature = "render")]
+pub mod glass;
+pub mod motion;
 pub mod reload;
 pub mod theme;
 pub mod tokens;
