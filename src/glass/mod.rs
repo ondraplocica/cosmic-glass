@@ -10,6 +10,8 @@ mod pipeline;
 
 pub use look::{CARD_DROPS, DESIGN_HEIGHT, Drop, Frame, HOVER_GROW, Line, Look, MAX_GROW_PX, Material, PRESS_SCALE, is_dark};
 pub use pipeline::{Pipeline, Primitive};
+use pipeline::Shader;
+pub(crate) use look::Backdrop;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -44,7 +46,32 @@ pub(crate) fn draw(renderer: &mut Renderer, id: u64, look: Look, frame: Frame, v
         return;
     }
     renderer.with_layer(canvas, |renderer| {
-        renderer.draw_primitive(canvas, Primitive { id, look, frame });
+        renderer.draw_primitive(
+            canvas,
+            Primitive {
+                id,
+                shader: Shader::Glass { look, frame },
+            },
+        );
+    });
+}
+
+/// Draws a control's lens in a layer of its own, over what the control drew
+/// beneath it so far.
+pub(crate) fn draw_lens(renderer: &mut Renderer, id: u64, lens: crate::controls::LensDraw, viewport: &Rectangle) {
+    let [x, y, width, height] = lens.canvas;
+    let canvas = Rectangle { x, y, width, height };
+    if lens.opacity <= 0.0 || canvas.intersection(viewport).is_none() {
+        return;
+    }
+    renderer.with_layer(canvas, |renderer| {
+        renderer.draw_primitive(
+            canvas,
+            Primitive {
+                id,
+                shader: Shader::Lens(lens),
+            },
+        );
     });
 }
 

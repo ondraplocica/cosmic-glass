@@ -1,7 +1,8 @@
 //! Every glass over a busy page: `cargo run --example gallery [light] [dialog] [toast]`.
 //!
 //! The ⋯ pill opens a menu; a right click on the page opens another; "Delete"
-//! asks in a dialog; "Toast" says something at the bottom.
+//! asks in a dialog; "Toast" says something at the bottom. The panel under them
+//! holds the switch, checkbox and slider.
 
 use cosmic::app::{Core, Settings, Task};
 use cosmic::iced::widget::{column, row, stack};
@@ -9,6 +10,7 @@ use cosmic::iced::{Alignment, Background, Length, Size};
 use cosmic::widget::{self, container};
 use cosmic::{Application, Element, executor};
 use cosmic_glass::Tokens;
+use cosmic_glass::controls::{checkbox, slider, toggler};
 use cosmic_glass::dialog::{self, destructive, quiet};
 use cosmic_glass::glass::{Look, glass};
 use cosmic_glass::menu::{self, Item};
@@ -23,6 +25,9 @@ enum Message {
     CloseToast(ToastId),
     Pick(&'static str),
     Grid(bool),
+    Switch(usize, bool),
+    Check(bool),
+    Volume(u16),
 }
 
 struct Gallery {
@@ -31,6 +36,9 @@ struct Gallery {
     dark: bool,
     asking: bool,
     grid: bool,
+    switches: [bool; 2],
+    check: bool,
+    volume: u16,
     toasts: Toasts<Message>,
 }
 
@@ -64,6 +72,9 @@ impl Application for Gallery {
             dark: flags.dark,
             asking: flags.dialog,
             grid: false,
+            switches: [true, false],
+            check: true,
+            volume: 40,
             toasts: Toasts::new(Message::CloseToast),
         };
         let mut tasks = vec![cosmic::command::set_theme(theme)];
@@ -170,7 +181,46 @@ impl Application for Gallery {
         )
         .radius(24.0);
 
-        let controls = column![buttons, row![search, tinted].spacing(8), card]
+        let label = |words: String| widget::text::body(words).width(Length::Fixed(120.0));
+        let settings = container(
+            column![
+                row![
+                    label("Switches".into()),
+                    toggler(&kit, self.switches[0]).on_toggle(|on| Message::Switch(0, on)),
+                    toggler(&kit, self.switches[1]).on_toggle(|on| Message::Switch(1, on)),
+                    toggler::<Message>(&kit, true),
+                ]
+                .spacing(16)
+                .align_y(Alignment::Center),
+                row![
+                    label("Checkboxes".into()),
+                    checkbox(&kit, self.check).label("Remember this device").on_toggle(Message::Check),
+                    checkbox::<Message>(&kit, true).label("Off limits"),
+                ]
+                .spacing(16)
+                .align_y(Alignment::Center),
+                row![
+                    label(format!("Volume {}", self.volume)),
+                    slider(&kit, 0..=100, self.volume, Message::Volume).step(5u16),
+                ]
+                .spacing(16)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(20),
+        )
+        .padding([20, 24])
+        .width(560)
+        .class(cosmic::theme::Container::custom(move |_| container::Style {
+            background: Some(Background::Color(palette.surface.iced(1.0))),
+            text_color: Some(palette.text.iced(1.0)),
+            border: cosmic::iced::Border {
+                radius: 20.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }));
+
+        let controls = column![buttons, row![search, tinted].spacing(8), card, settings]
             .spacing(24)
             .align_x(Alignment::Center);
         let over = container(controls)
@@ -210,6 +260,9 @@ impl Application for Gallery {
             Message::Undo(id) | Message::CloseToast(id) => self.toasts.remove(id),
             Message::Pick(what) => println!("picked {what}"),
             Message::Grid(on) => self.grid = on,
+            Message::Switch(i, on) => self.switches[i] = on,
+            Message::Check(on) => self.check = on,
+            Message::Volume(v) => self.volume = v,
         }
         Task::none()
     }

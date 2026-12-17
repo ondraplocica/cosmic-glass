@@ -2,6 +2,9 @@
 //! covers into a texture of its own, builds that texture's mip chain (the kit
 //! reads a mipped picture of the page) and draws itself over the frame.
 //!
+//! The controls' lens (`crate::controls`) is drawn the same way, with a shader
+//! of its own.
+//!
 //! Copying the frame needs a window surface that is a copy source: see the
 //! `backdrop-copy` branch of github.com/ondraplocica/iced. Without it the glass
 //! is not drawn, and a warning is logged once.
@@ -14,18 +17,37 @@ use cosmic::iced::wgpu;
 use cosmic::iced::widget::shader::{self, Viewport};
 
 use super::look::{Backdrop, Frame, Look, UNIFORM_FLOATS};
+use crate::controls::{LENS_FLOATS, LensDraw};
 
 /// Mip levels a backdrop keeps at most: the kit's blur reaches about level 4.
 const MAX_LEVELS: u32 = 6;
 
 static WARNED_NO_COPY: AtomicBool = AtomicBool::new(false);
 
-/// One frame of one glass.
+/// Floats in a slot's uniform buffer: room for either shader's.
+const SLOT_FLOATS: usize = if UNIFORM_FLOATS > LENS_FLOATS { UNIFORM_FLOATS } else { LENS_FLOATS };
+
+/// One frame of one glass, or of one control's lens.
 #[derive(Debug)]
 pub struct Primitive {
-    pub(super) id: u64,
-    pub(super) look: Look,
-    pub(super) frame: Frame,
+    pub(crate) id: u64,
+    pub(crate) shader: Shader,
+}
+
+#[derive(Debug)]
+pub(crate) enum Shader {
+    Glass { look: Look, frame: Frame },
+    Lens(LensDraw),
+}
+
+impl Primitive {
+    /// The room it draws in (logical px): x, y, width, height.
+    fn canvas(&self) -> [f32; 4] {
+        match &self.shader {
+            Shader::Glass { frame, .. } => frame.canvas,
+            Shader::Lens(lens) => lens.canvas,
+        }
+    }
 }
 
 struct Texture {
@@ -47,6 +69,7 @@ struct Slot {
 
 pub struct Pipeline {
     glass: wgpu::RenderPipeline,
+    lens: wgpu::RenderPipeline,
     glass_layout: wgpu::BindGroupLayout,
     mip: wgpu::RenderPipeline,
     mip_layout: wgpu::BindGroupLayout,
@@ -153,6 +176,14 @@ impl shader::Pipeline for Pipeline {
             format,
             Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
         );
+        let lens = render_pipeline(
+            device,
+            "cosmic_glass.lens",
+            include_str!("../controls/lens.wgsl"),
+            &glass_layout,
+            format,
+            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        );
         let mip = render_pipeline(device, "cosmic_glass.mip", include_str!("mip.wgsl"), &mip_layout, format, None);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("cosmic_glass.backdrop"),
@@ -175,6 +206,7 @@ impl shader::Pipeline for Pipeline {
         });
         Self {
             glass,
+            lens,
             glass_layout,
             mip,
             mip_layout,
@@ -278,7 +310,7 @@ impl shader::Primitive for Primitive {
     ) {
         let scale = viewport.scale_factor() as f32;
         let physical = viewport.physical_size();
-        let [x, y, w, h] = self.frame.canvas;
+        let [x, y, w, h] = self.canvas();
         // The canvas in the frame, snapped outwards to whole pixels.
         let left = (x * scale).floor().clamp(0.0, physical.width as f32) as u32;
         let top = (y * scale).floor().clamp(0.0, physical.height as f32) as u32;
@@ -294,7 +326,7 @@ impl shader::Primitive for Primitive {
         let mut slot = pipeline.slots.remove(&self.id).unwrap_or_else(|| Slot {
             uniforms: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("cosmic_glass.uniforms"),
-                size: (UNIFORM_FLOATS * 4) as u64,
+                size: (SLOT_FLOATS * 4) as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -315,14 +347,15 @@ impl shader::Primitive for Primitive {
                 min: [0.5, 0.5],
                 max: [size.0 as f32 - 0.5, size.1 as f32 - 0.5],
             };
-            let window = viewport.logical_size();
-            let data = self.look.uniforms(
-                &self.frame,
-                scale,
-                &backdrop,
-                pipeline.format.is_srgb(),
-                [window.width, window.height],
-            );
+            let srgb = pipeline.format.is_srgb();
+            let data = match &self.shader {
+                Shader::Glass { look, frame } => {
+                    let window = viewport.logical_size();
+                    look.uniforms(frame, scale, &backdrop, srgb, [window.width, window.height])
+                        .to_vec()
+                }
+                Shader::Lens(lens) => lens.uniforms(scale, &backdrop, srgb).to_vec(),
+            };
             let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_ne_bytes()).collect();
             queue.write_buffer(&slot.uniforms, 0, &bytes);
         }
@@ -430,7 +463,10 @@ impl shader::Primitive for Primitive {
             multiview_mask: None,
         });
         pass.set_scissor_rect(clip.x, clip.y, clip.width, clip.height);
-        pass.set_pipeline(&pipeline.glass);
+        pass.set_pipeline(match self.shader {
+            Shader::Glass { .. } => &pipeline.glass,
+            Shader::Lens(_) => &pipeline.lens,
+        });
         pass.set_bind_group(0, &texture.glass, &[]);
         pass.draw(0..3, 0..1);
     }

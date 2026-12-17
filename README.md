@@ -70,6 +70,11 @@ as this crate's `Cargo.toml` does in its `[patch]` section.
 - `menu::menu_button(&kit, trigger, items)` grows a menu out of its button's glass;
   `menu::context_menu(&kit, content, items)` opens one at the pointer on a right click. Both
   take `menu::Item`s: actions with an icon, a shortcut or a check, submenus and dividers.
+- `controls::toggler(&kit, on)`, `controls::checkbox(&kit, checked).label(words)` and
+  `controls::slider(&kit, range, value, on_change)`: the kit's switch, checkbox and slider, on
+  its own springs and lens. They take the same builder calls as libcosmic's (`on_toggle`,
+  `step`, `on_release`). A switch can be dragged and flicked; a held slider thumb turns into a
+  big lens.
 
 `kit` is `tokens.kit(dark)`. The menus are drawn inside the window, so they can't reach past its
 edges.

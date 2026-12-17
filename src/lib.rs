@@ -4,6 +4,8 @@
 pub mod appearance;
 pub mod color;
 #[cfg(feature = "render")]
+pub mod controls;
+#[cfg(feature = "render")]
 pub mod dialog;
 #[cfg(feature = "render")]
 pub mod glass;
