@@ -78,3 +78,17 @@ fn the_track_on_the_page_is_the_kits_grey() {
     assert!(close(on_light, Color::from_hex("#c6c5c9").unwrap()), "{on_light:?}");
     assert!(close(on_dark, Color::from_hex("#34353b").unwrap()), "{on_dark:?}");
 }
+
+/// Clear glass takes the page's colour unless the file names a tint.
+#[test]
+fn clear_glass_is_tinted_with_the_page_unless_told_otherwise() {
+    let tokens = Tokens::default();
+    for dark in [false, true] {
+        let palette = tokens.palette(dark);
+        assert_eq!(palette.clear_tint, None);
+        assert_eq!(palette.glass_tint(), palette.surface);
+    }
+    let tokens = parse(r##"{ "dark": { "clearTint": "#282828" }, "light": { "surface": "#ffffff" } }"##).unwrap();
+    assert_eq!(tokens.palette(true).glass_tint(), Color::from_hex("#282828").unwrap());
+    assert_eq!(tokens.palette(false).glass_tint(), Color::rgb(255, 255, 255));
+}

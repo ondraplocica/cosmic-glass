@@ -40,7 +40,8 @@ start-up, so a family set here only reaches text drawn in libcosmic's named font
 The colours named as in the kit's `tokens.ts` are `surface`, `track`, `accent`, `accentDeep`,
 `frostCenter`, `frostEdge`, `text`, `textMuted` and `well`. The others are colours the kit's
 components hard-code: `groupTint`, `tabsLens`, `tabsTrack`, `dialogPrimary`, `destructive`,
-`clearTint`, `panelFill` and `panelBorder`.
+`clearTint`, `panelFill` and `panelBorder`. `clearTint` is `null` unless set: clear glass is
+then tinted with `surface`, the page's own colour, where the kit uses white or black.
 
 ## In an app
 
@@ -83,7 +84,7 @@ edges.
 
 - Glass on the controls, plain panels: buttons, toolbars, tabs, sliders and menus are glass;
   sidebars and inspectors are plain panels.
-- Give clear glass something to bend. Over a flat colour it reads as a grey pill.
+- Give clear glass something to bend. Over a flat colour only its rim and shadow show.
 - One height per row: 32, 40 or 48 px, and every control in the row takes that size. A row with
   a search field is 48 px.
 - Separate glass buttons stay at least 8 px apart. Actions that belong together share one group.

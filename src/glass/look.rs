@@ -97,7 +97,7 @@ impl Look {
             material: Material::Clear,
             surface: palette.surface,
             tint: 0.6,
-            tint_color: palette.clear_tint,
+            tint_color: palette.glass_tint(),
             blur: 0.0,
             frost_mix: 1.0,
             frost_edge: 1.0,
@@ -716,8 +716,10 @@ mod tests {
         assert!((u[29] - 44.0).abs() < 1e-6);
         assert!((u[35] - 0.6).abs() < 1e-6);
         assert!((u[44] - 0.55).abs() < 1e-6);
-        // Dark page: black tint.
-        assert_eq!(&u[68..71], &[0.0, 0.0, 0.0]);
+        // Tinted with the page's colour (the kit's is black on a dark page).
+        let surface = tokens.palette(true).surface;
+        let expected = [surface.r, surface.g, surface.b].map(|c| f32::from(c) / 255.0);
+        assert_eq!(&u[68..71], &expected);
     }
 
     #[test]

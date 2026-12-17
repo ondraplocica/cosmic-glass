@@ -48,8 +48,12 @@ pub struct Palette {
     pub dialog_primary: Color,
     /// Words of a loss the user didn't choose.
     pub destructive: Color,
-    /// What clear glass is tinted with.
-    pub clear_tint: Color,
+    /// What clear glass is tinted with. `None` (the default): the page's own
+    /// colour, `surface`, so glass over the bare page matches it and only its
+    /// rim, bend and shadow show. The kit tints it white on a light page and
+    /// black on a dark one, which reads as a dark hole over a flat dark page.
+    #[serde(default)]
+    pub clear_tint: Option<Color>,
     /// A plain panel (sidebar, inspector), laid over `surface`.
     pub panel_fill: Color,
     pub panel_border: Color,
@@ -117,6 +121,11 @@ const fn hex(v: u32) -> Color {
 }
 
 impl Palette {
+    /// What clear glass is tinted with: `clear_tint`, or else the page's colour.
+    pub fn glass_tint(&self) -> Color {
+        self.clear_tint.unwrap_or(self.surface)
+    }
+
     /// The kit's light colours.
     pub fn light() -> Self {
         Self {
@@ -136,7 +145,7 @@ impl Palette {
             tabs_track: Color::rgba(0, 0, 0, 0x0d),
             dialog_primary: hex(0x0088ff),
             destructive: hex(0xff383c),
-            clear_tint: hex(0xffffff),
+            clear_tint: None,
             panel_fill: Color::rgba(0, 0, 0, 0x0d),
             panel_border: Color::rgba(0, 0, 0, 0x1a),
         }
@@ -161,7 +170,7 @@ impl Palette {
             tabs_track: Color::rgba(255, 255, 255, 0x14),
             dialog_primary: hex(0x0091ff),
             destructive: hex(0xff4245),
-            clear_tint: hex(0x000000),
+            clear_tint: None,
             panel_fill: Color::rgba(255, 255, 255, 0x0d),
             panel_border: Color::rgba(255, 255, 255, 0x1a),
         }
