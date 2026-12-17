@@ -10,6 +10,7 @@ pub mod dialog;
 pub mod fonts;
 #[cfg(feature = "render")]
 pub mod glass;
+pub mod icons;
 #[cfg(feature = "render")]
 pub mod menu;
 pub mod motion;

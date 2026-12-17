@@ -67,6 +67,15 @@ window must be transparent for that (`cosmic::app::Settings::transparent`). The 
 libcosmic draws on the page take the same opacity; text and glass stay opaque.
 `reload::save_page_opacity` writes it, keeping the rest of the file.
 
+## Icons
+
+`icons::Icon` holds the kit's line icons, from Lucide 1.94.0 (ISC licence in
+`icons/lucide/LICENSE`), with their lines drawn 2.25 units wide instead of 2 so that they
+are as heavy as the text at 16 px. `Icon::handle` gives a symbolic libcosmic icon, drawn in
+the colour around it. `Icon::for_name` maps freedesktop names such as `go-next-symbolic`
+or `drive-harddisk-symbolic` to the kit's icon, so an app can ask the kit first and the
+icon theme after.
+
 ## In an app
 
 ```rust
