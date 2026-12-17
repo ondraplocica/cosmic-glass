@@ -2,6 +2,7 @@
 //! (<https://github.com/bilalgursen/liquid-glass>, MIT).
 
 pub mod color;
+pub mod reload;
 pub mod tokens;
 
 pub use color::Color;
