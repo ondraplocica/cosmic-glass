@@ -1,0 +1,67 @@
+# cosmic-glass
+
+A liquid glass design system for [libcosmic](https://github.com/pop-os/libcosmic) apps, ported
+from the [liquid glass kit](https://liquidglass.onemorethink.dev)
+([source](https://github.com/bilalgursen/liquid-glass), MIT).
+
+It brings the kit's design tokens, its glass and its components to Rust. So far it has the
+tokens, live reload and a libcosmic theme built from them. The glass renderer and the
+components come next.
+
+## The token file
+
+Every app that uses cosmic-glass reads one file: `$XDG_CONFIG_HOME/glass/tokens.json`
+(usually `~/.config/glass/tokens.json`).
+
+- **No file:** the kit's own values.
+- **Partial file:** whatever it sets is laid over the defaults, key by key.
+- **A file that doesn't parse, or has an unknown key:** the last good values stay, and the app
+  logs one warning naming the key.
+- **Saving the file** restyles running apps, without a restart.
+
+To start from the defaults:
+
+```sh
+mkdir -p ~/.config/glass
+cargo run --example print-tokens > ~/.config/glass/tokens.json
+```
+
+The file holds colours for `light` and `dark` (`#rgb`, `#rrggbb` or `#rrggbbaa`), corner
+radii (`radius`), spacing (`space`), row heights (`row`), the interface font (`font.family`,
+`null` to keep the app's own) and motion (`motion.tempo`: `"default"` or `"quick"`,
+`motion.reduce`). The glass's own optics are not tokens: they stay as the kit tunes them.
+
+The colours named as in the kit's `tokens.ts` are `surface`, `track`, `accent`, `accentDeep`,
+`frostCenter`, `frostEdge`, `text`, `textMuted` and `well`. The others are colours the kit's
+components hard-code: `groupTint`, `tabsLens`, `tabsTrack`, `dialogPrimary`, `destructive`,
+`clearTint`, `panelFill` and `panelBorder`.
+
+## In an app
+
+```rust
+// subscription
+cosmic_glass::reload::watch().map(Message::GlassTokens)
+cosmic_glass::appearance::color_scheme().map(Message::ColorScheme)
+
+// on either message
+let dark = cosmic_glass::appearance::resolve_dark(self.color_scheme, self.core.system_is_dark());
+cosmic::command::set_theme(cosmic_glass::theme::cosmic_theme(&self.tokens, dark))
+```
+
+The window surface must be copyable for glass to see what is behind it. Point the iced crates
+at [ondraplocica/iced, branch `backdrop-copy`](https://github.com/ondraplocica/iced/tree/backdrop-copy),
+as this crate's `Cargo.toml` does in its `[patch]` section.
+
+## The kit's layout rules
+
+- Glass on the controls, plain panels: buttons, toolbars, tabs, sliders and menus are glass;
+  sidebars and inspectors are plain panels.
+- Give clear glass something to bend. Over a flat colour it reads as a grey pill.
+- One height per row: 32, 40 or 48 px, and every control in the row takes that size. A row with
+  a search field is 48 px.
+- Separate glass buttons stay at least 8 px apart. Actions that belong together share one group.
+- Icons for actions, words for choices. Every icon-only control has an accessibility label.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The kit's and Glass HQ's notices are in [NOTICE](NOTICE).
