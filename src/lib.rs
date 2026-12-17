@@ -4,6 +4,7 @@
 pub mod appearance;
 pub mod color;
 pub mod reload;
+pub mod theme;
 pub mod tokens;
 
 pub use color::Color;
